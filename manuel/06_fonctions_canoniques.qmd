@@ -1,0 +1,588 @@
+# Fonctions canoniques {#sec-fonctions-canoniques}
+
+```{r setup-ch6}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+library(moments)
+library(gridExtra)
+
+# Données PASEC Haïti
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45 + 12*niveau + rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42 + 11*niveau + rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48 + 10*niveau + rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+colnames(X_mat) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Y_mat) <- c("score_fr","score_math","score_eveil")
+
+# CANCOR
+res_base <- cancor(X_mat, Y_mat)
+res_cc   <- cc(X_mat, Y_mat)
+res_ext  <- comput(X_mat, Y_mat, res_cc)
+Rc <- res_base$cor
+s  <- length(Rc)
+```
+
+Une fois les corrélations canoniques extraites et leur signification
+établie, l'étape suivante consiste à examiner les **fonctions canoniques**
+— c'est-à-dire les combinaisons linéaires qui définissent les variables
+canoniques $Xc_k$ et $Yc_k$. Ce chapitre présente les coefficients
+canoniques bruts et standardisés, leur calcul, leur interprétation et
+leurs limites.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📈 Analyse → 📐 Fonctions canoniques** affiche les
+coefficients bruts et standardisés pour chaque ensemble, ainsi qu'une
+interprétation automatique des variables dominantes sur chaque dimension.
+:::
+
+## Définition des fonctions canoniques
+
+### Variables canoniques
+
+Les **fonctions canoniques** définissent les variables canoniques
+$Xc_k$ et $Yc_k$ comme combinaisons linéaires des variables originales :
+
+$$Xc_k = a_{k1}X_1 + a_{k2}X_2 + \cdots + a_{kp}X_p = \mathbf{a}_k'\mathbf{X}$$
+
+$$Yc_k = b_{k1}Y_1 + b_{k2}Y_2 + \cdots + b_{kq}Y_q = \mathbf{b}_k'\mathbf{Y}$$
+
+où :
+
+- $\mathbf{a}_k = (a_{k1}, a_{k2}, \ldots, a_{kp})'$ est le vecteur
+  des **coefficients canoniques bruts** pour l'ensemble X
+- $\mathbf{b}_k = (b_{k1}, b_{k2}, \ldots, b_{kq})'$ est le vecteur
+  des **coefficients canoniques bruts** pour l'ensemble Y
+- La paire $(Xc_k, Yc_k)$ maximise $r(Xc_k, Yc_k) = Rc_k$ sous les
+  contraintes d'orthogonalité avec les paires précédentes
+
+### Deux types de coefficients
+
+La CANCOR produit deux types de coefficients canoniques, qui ont des
+usages différents :
+
+```{r}
+#| label: tbl-tableau-types
+#| tbl-cap: "Deux types de coefficients canoniques"
+#| echo: false
+df_types <- data.frame(
+  Type = c("Coefficients bruts", "Coefficients standardisés"),
+  Notation = c("aₖⱼ, bₖⱼ", "a*ₖⱼ = aₖⱼ × sXⱼ"),
+  Calcul = c(
+    "Vecteurs propres de R⁻¹ₓₓ Rxy R⁻¹yy Ryx",
+    "Coefficient brut × écart-type de la variable"),
+  Usage = c(
+    "Calculer les scores canoniques sur de nouvelles données",
+    "Comparer les contributions relatives des variables"),
+  Interpretation = c(
+    "Difficile — dépend des unités de mesure",
+    "Analogue aux coefficients β de la régression"))
+kable(df_types,
+      col.names=c("Type","Notation","Calcul","Usage","Interprétation"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(2, monospace=TRUE)
+```
+
+## Coefficients canoniques bruts
+
+### Définition et calcul
+
+Les **coefficients canoniques bruts** sont les poids appliqués
+directement aux variables originales (non standardisées) pour calculer
+les scores canoniques. Dans R, ils sont retournés par `cancor()` dans
+`$xcoef` et `$ycoef` :
+
+```{r coef-bruts}
+#| echo: true
+#| code-fold: false
+
+# Coefficients bruts retournés par cancor()
+cat("Coefficients bruts — Ensemble X (aₖ) :\n")
+coef_x_raw <- res_base$xcoef[, 1:s, drop=FALSE]
+colnames(coef_x_raw) <- paste0("Xc", 1:s)
+print(round(coef_x_raw, 4))
+
+cat("\nCoefficients bruts — Ensemble Y (bₖ) :\n")
+coef_y_raw <- res_base$ycoef[, 1:s, drop=FALSE]
+colnames(coef_y_raw) <- paste0("Yc", 1:s)
+print(round(coef_y_raw, 4))
+```
+
+### Usage des coefficients bruts
+
+Les coefficients bruts servent à **calculer les scores canoniques**
+pour chaque individu. Par exemple, pour la première dimension :
+
+$$Xc_{1i} = a_{11} \times age_i + a_{12} \times redouble_i +
+             a_{13} \times prescolaire_i + a_{14} \times statut\_eco_i +
+             a_{15} \times ressources_i$$
+
+```{r scores-bruts}
+#| echo: true
+#| code-fold: true
+
+# Calcul des scores canoniques
+Xc_scores <- scale(X_mat, center=res_base$xcenter,
+                   scale=FALSE) %*% res_base$xcoef[, 1:s]
+Yc_scores <- scale(Y_mat, center=res_base$ycenter,
+                   scale=FALSE) %*% res_base$ycoef[, 1:s]
+colnames(Xc_scores) <- paste0("Xc", 1:s)
+colnames(Yc_scores) <- paste0("Yc", 1:s)
+
+cat("Scores canoniques — 6 premiers individus :\n\n")
+cat("Ensemble X :\n")
+print(round(head(Xc_scores), 4))
+cat("\nEnsemble Y :\n")
+print(round(head(Yc_scores), 4))
+
+# Vérification : corrélation entre Xc1 et Yc1 = Rc1
+cat(sprintf("\nVérification : r(Xc₁, Yc₁) = %.4f (doit = Rc₁ = %.4f)\n",
+            cor(Xc_scores[,1], Yc_scores[,1]), Rc[1]))
+```
+
+::: {.callout-warning title="⚠️ Coefficients bruts et interprétation"}
+
+Les coefficients bruts **ne peuvent pas être comparés directement**
+entre variables mesurées sur des échelles différentes. Un coefficient
+de 0.05 pour `statut_eco` (échelle 0–100) et de 2.30 pour `prescolaire`
+(échelle 0–1) ne signifient pas que `prescolaire` contribue davantage —
+il faut standardiser d'abord.
+
+Utilisez les **coefficients standardisés** pour comparer les
+contributions relatives des variables.
+:::
+
+## Coefficients canoniques standardisés
+
+### Définition et calcul
+
+Les **coefficients canoniques standardisés** sont obtenus en multipliant
+les coefficients bruts par les écarts-types des variables originales :
+
+$$a_{kj}^* = a_{kj} \times s_{X_j}$$
+
+Ils s'interprètent comme les coefficients $\beta$ de la régression
+multiple standardisée : ils indiquent la **contribution relative** de
+chaque variable à la formation de la variable canonique.
+
+```{r coef-std}
+#| echo: true
+#| code-fold: true
+
+# Calcul des coefficients standardisés
+sdX <- apply(X_mat, 2, sd)
+sdY <- apply(Y_mat, 2, sd)
+
+# Protection contre sd=0
+sdX[sdX == 0] <- 1
+sdY[sdY == 0] <- 1
+
+# Matrice diagonale des écarts-types
+DX <- if (length(sdX) == 1) matrix(sdX) else diag(sdX)
+DY <- if (length(sdY) == 1) matrix(sdY) else diag(sdY)
+
+coef_x_std <- DX %*% res_base$xcoef[, 1:s, drop=FALSE]
+coef_y_std <- DY %*% res_base$ycoef[, 1:s, drop=FALSE]
+rownames(coef_x_std) <- colnames(X_mat)
+rownames(coef_y_std) <- colnames(Y_mat)
+colnames(coef_x_std) <- paste0("Xc", 1:s)
+colnames(coef_y_std) <- paste0("Yc", 1:s)
+
+cat("Coefficients standardisés — Ensemble X (a*_k) :\n")
+print(round(coef_x_std, 4))
+
+cat("\nCoefficients standardisés — Ensemble Y (b*_k) :\n")
+print(round(coef_y_std, 4))
+```
+
+### Présentation en tableau
+
+```{r}
+#| label: tbl-tableau-coef-std
+#| tbl-cap: "Coefficients standardisés — Ensemble X (PASEC Haïti)"
+#| echo: false
+
+# Tableau formaté
+df_cx <- as.data.frame(round(coef_x_std, 4))
+df_cx <- cbind(Variable=rownames(df_cx), df_cx)
+
+kable(df_cx,
+      
+      booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r}
+#| label: tbl-tableau-coef-std-y
+#| tbl-cap: "Coefficients standardisés — Ensemble Y (PASEC Haïti)"
+#| echo: false
+
+df_cy <- as.data.frame(round(coef_y_std, 4))
+df_cy <- cbind(Variable=rownames(df_cy), df_cy)
+
+kable(df_cy,
+      
+      booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+### Interprétation des coefficients standardisés
+
+Les coefficients standardisés s'interprètent comme suit :
+
+- **Grand |coef|** → contribution importante à la variable canonique
+- **Signe positif** → la variable contribue dans le même sens que la
+  variable canonique (scores élevés → $Xc_k$ élevé)
+- **Signe négatif** → la variable contribue en sens inverse
+- **Coef ≈ 0** → contribution négligeable à cette dimension canonique
+- **Signes opposés** entre deux variables corrélées → possible
+  **suppression** due à la multicolinéarité
+
+```{r fig-coef-std}
+#| echo: false
+#| fig-cap: "Coefficients canoniques standardisés — Dimensions 1 et 2 (PASEC Haïti)"
+#| fig-height: 5
+
+df_plot_x <- as.data.frame(coef_x_std) |>
+  rownames_to_column("Variable") |>
+  pivot_longer(-Variable, names_to="Dim", values_to="Coef") |>
+  mutate(Ensemble="X")
+
+df_plot_y <- as.data.frame(coef_y_std) |>
+  rownames_to_column("Variable") |>
+  pivot_longer(-Variable, names_to="Dim", values_to="Coef") |>
+  mutate(Ensemble="Y")
+
+df_plot <- bind_rows(df_plot_x, df_plot_y)
+
+# Ne garder que les 2 premières dimensions
+df_plot <- df_plot |> filter(Dim %in% c("Xc1","Xc2","Yc1","Yc2"))
+df_plot$Dim_label <- recode(df_plot$Dim,
+  Xc1="Dimension 1", Xc2="Dimension 2",
+  Yc1="Dimension 1", Yc2="Dimension 2")
+
+ggplot(df_plot, aes(x=Coef, y=reorder(Variable, Coef),
+                    fill=Coef > 0)) +
+  geom_col(alpha=0.8) +
+  geom_vline(xintercept=0, color="black", linewidth=0.5) +
+  scale_fill_manual(values=c("FALSE"="#C44E52","TRUE"="#4C72B0"),
+                    guide="none") +
+  facet_grid(Ensemble ~ Dim_label, scales="free_y") +
+  labs(title="Coefficients canoniques standardisés",
+       subtitle="Bleu = contribution positive | Rouge = contribution négative",
+       x="Coefficient standardisé (a*ₖⱼ)", y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(strip.text=element_text(face="bold"))
+```
+
+## Limites des coefficients canoniques
+
+### Le problème de la multicolinéarité
+
+Comme en régression multiple, les coefficients canoniques sont
+**instables** en présence de multicolinéarité entre variables du même
+ensemble. Deux variables très corrélées peuvent avoir des coefficients
+de signes opposés et de grandes valeurs absolues, alors qu'individuellement
+elles sont toutes deux positivement corrélées avec la variable canonique.
+
+::: {.callout-important title="📌 Phénomène de suppression"}
+
+Le **phénomène de suppression** se produit quand une variable reçoit
+un coefficient de signe contraire à sa corrélation avec la variable
+canonique. Par exemple, si $r(X_1, Xc_1) > 0$ mais $a_{11}^* < 0$,
+$X_1$ est une **variable suppresseur** — elle élimine de la variance
+non pertinente des autres variables, améliorant la corrélation canonique
+au détriment de son propre coefficient.
+
+La présence de suppression indique une **multicolinéarité importante**
+et rend les coefficients difficiles à interpréter isolément. Dans ce
+cas, les **coefficients de structure** (voir chapitre suivant) sont
+plus fiables.
+:::
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Cette instabilité se manipule comme un cadran. Dans **📋 Données → Simulées**,
+augmentez progressivement le curseur **rxx** (corrélation intra-ensemble X),
+relancez l'analyse, et observez dans **📈 Analyse → 📐 Fonctions canoniques**
+les coefficients standardisés osciller, changer de signe et gonfler à mesure
+que la multicolinéarité s'accentue. Basculez ensuite vers **🏗️ Structure
+canonique** : les coefficients de structure, eux, restent stables. Vous
+constatez de vos propres yeux pourquoi Timm recommande de s'appuyer d'abord
+sur la structure.
+:::
+
+### Instabilité inter-échantillons
+
+```{r instabilite}
+#| echo: true
+#| code-fold: true
+
+# Démonstration de l'instabilité par bootstrap
+set.seed(123)
+B <- 100
+coefs_boot <- matrix(NA, B, ncol(X_mat))
+
+for (b in 1:B) {
+  idx <- sample(N, N, replace=TRUE)
+  res_b <- cancor(X_mat[idx,], Y_mat[idx,])
+  sdX_b <- apply(X_mat[idx,], 2, sd)
+  coef_b <- diag(sdX_b) %*% res_b$xcoef[, 1, drop=FALSE]
+  coefs_boot[b,] <- coef_b
+}
+colnames(coefs_boot) <- colnames(X_mat)
+
+cat("Stabilité des coefficients standardisés (Dim 1) — Bootstrap (B=100) :\n\n")
+cat(sprintf("  %-12s  %8s  %8s  %8s  %8s\n",
+            "Variable","Moyen","Méd.","ET","IC 95%"))
+cat("  ─────────────────────────────────────────────────────\n")
+for (j in 1:ncol(X_mat)) {
+  q <- quantile(coefs_boot[,j], c(0.025, 0.975))
+  cat(sprintf("  %-12s  %8.3f  %8.3f  %8.3f  [%5.3f, %5.3f]\n",
+              colnames(X_mat)[j],
+              mean(coefs_boot[,j]),
+              median(coefs_boot[,j]),
+              sd(coefs_boot[,j]),
+              q[1], q[2]))
+}
+cat("\n  Un grand ET ou un IC qui chevauche 0 indique une instabilité.\n")
+```
+
+::: {.callout-tip title="💡 Recommandation de Timm (2002)"}
+
+Face à la multicolinéarité et à l'instabilité des coefficients,
+Timm (2002) recommande de :
+
+1. **D'abord** examiner les coefficients standardisés pour identifier
+   les variables candidates
+2. **Confirmer** avec les **coefficients de structure** (corrélations
+   entre variables et variables canoniques) — moins sensibles à la
+   multicolinéarité
+3. **En cas de contradiction** entre coefficients et structure → faire
+   confiance aux coefficients de structure
+4. **Nommer** chaque dimension canonique en fonction des variables
+   ayant les loadings les plus élevés (pas nécessairement les plus
+   grands coefficients)
+:::
+
+## Interprétation substantielle des fonctions canoniques
+
+### Étapes d'interprétation
+
+L'interprétation d'une fonction canonique suit ces étapes :
+
+1. **Identifier les variables dominantes** : celles avec les plus grands
+   coefficients standardisés $|a_{kj}^*|$ (en valeur absolue)
+2. **Vérifier avec la structure** : les variables dominantes doivent
+   aussi avoir des coefficients de structure élevés ($|r| \geq 0.30$)
+3. **Donner un nom à la dimension** : un nom substantiel résumant ce
+   que les variables dominantes mesurent en commun
+4. **Interpréter le lien** : comment les variables X dominantes sont-elles
+   liées aux variables Y dominantes via cette dimension ?
+
+### Application au PASEC Haïti
+
+```{r interpretation}
+#| echo: true
+#| code-fold: true
+
+cat("INTERPRÉTATION DES FONCTIONS CANONIQUES — PASEC HAÏTI\n")
+cat("═══════════════════════════════════════════════════════\n\n")
+
+for (k in 1:s) {
+  pv <- tryCatch({
+    res_w <- p.asym(Rc, N, ncol(X_mat), ncol(Y_mat), tstat="Wilks")
+    res_w$p.value[k]
+  }, error=function(e) NA)
+
+  cat(sprintf("Dimension %d (Rc%d = %.3f, Rc%d² = %.3f) %s\n",
+              k, k, Rc[k], k, Rc[k]^2,
+              ifelse(!is.na(pv) && pv < 0.05, "★ significative", "")))
+  cat("───────────────────────────────────────────────────────\n")
+
+  # Coefficients X par valeur absolue décroissante
+  cx  <- coef_x_std[, k]
+  ord_x <- order(abs(cx), decreasing=TRUE)
+  cat("  Variables X (par |coef| décroissant) :\n")
+  for (j in ord_x) {
+    cat(sprintf("    %-14s : β* = %+.3f %s\n",
+                rownames(coef_x_std)[j], cx[j],
+                ifelse(abs(cx[j]) >= 0.20, "←", "")))
+  }
+
+  # Coefficients Y
+  cy  <- coef_y_std[, k]
+  ord_y <- order(abs(cy), decreasing=TRUE)
+  cat("  Variables Y (par |coef| décroissant) :\n")
+  for (j in ord_y) {
+    cat(sprintf("    %-14s : β* = %+.3f %s\n",
+                rownames(coef_y_std)[j], cy[j],
+                ifelse(abs(cy[j]) >= 0.20, "←", "")))
+  }
+  cat("\n")
+}
+```
+
+### Nommer les dimensions canoniques
+
+En se basant sur les variables dominantes, on peut tenter de nommer
+chaque dimension canonique. Cette étape est **subjective** et doit
+être guidée par la théorie substantielle du domaine :
+
+```{r}
+#| label: tbl-noms-dimensions
+#| tbl-cap: "Noms proposés pour les dimensions canoniques — PASEC Haïti"
+#| echo: false
+df_noms <- data.frame(
+  Dimension = c("Xc₁ / Yc₁", "Xc₂ / Yc₂", "Xc₃ / Yc₃"),
+  Variables_X = c(
+    "statut_eco (+), ressources (+), redouble (−)",
+    "À déterminer selon les résultats",
+    "Non significative — ignorer"),
+  Variables_Y = c(
+    "score_fr (+), score_math (+), score_eveil (+)",
+    "À déterminer selon les résultats",
+    "Non significative — ignorer"),
+  Nom_propose = c(
+    "Capital socioéducatif → Réussite scolaire générale",
+    "À nommer selon les résultats",
+    "—"))
+kable(df_noms,
+      col.names=c("Dimension","Variables X dominantes",
+                  "Variables Y dominantes","Nom proposé"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(4, italic=TRUE)
+```
+
+::: {.callout-note title="📌 La première dimension est la plus importante"}
+
+La **première dimension canonique** capture toujours la relation la
+plus forte entre les deux ensembles. Dans notre exemple PASEC, elle
+représente probablement le **capital socioéducatif global** de l'élève
+et de son environnement, lié à une **réussite scolaire générale** dans
+toutes les matières.
+
+Les dimensions suivantes capturent des aspects **résiduels** — souvent
+des nuances plus subtiles de la relation inter-ensembles.
+:::
+
+## Coefficients canoniques et régression multiple
+
+### Lien formel
+
+Quand $q = 1$ (une seule variable Y), les coefficients canoniques
+standardisés de X sont **exactement proportionnels** aux coefficients
+$\beta$ standardisés de la régression de Y sur X : leur rapport est
+**identique pour toutes les variables** (voir la colonne « Rapport »
+ci-dessous). De plus, $Rc_1 = R$ exactement, où $R$ est la corrélation
+multiple — c'est le cas $q=1$ de la régression, établi au
+@sec-cas-particuliers.
+
+Ce lien illustre pourquoi la CANCOR généralise la régression : dans
+le cas $q = 1$, les deux méthodes donnent les mêmes poids relatifs
+aux variables X.
+
+```{r lien-regression}
+#| echo: true
+#| code-fold: true
+
+# Cas q=1 : comparer CANCOR et régression
+Y_simple <- Y_mat[, 1, drop=FALSE]  # score_fr seulement
+
+# CANCOR
+res_cc1 <- cancor(X_mat, Y_simple)
+sdX <- apply(X_mat, 2, sd)
+coef_cc1 <- diag(sdX) %*% res_cc1$xcoef[, 1, drop=FALSE]
+
+# Régression multiple
+mod <- lm(Y_simple ~ X_mat)
+beta_std <- coef(mod)[-1] * sdX / sd(Y_simple)
+
+cat("Comparaison CANCOR vs Régression (q=1, Y=score_fr) :\n\n")
+cat(sprintf("  %-14s  %12s  %12s  %10s\n",
+            "Variable","CANCOR (β*_cc)","Régression (β)","Rapport"))
+for (j in 1:ncol(X_mat)) {
+  cat(sprintf("  %-14s  %12.4f  %12.4f  %10.4f\n",
+              colnames(X_mat)[j],
+              coef_cc1[j], beta_std[j],
+              coef_cc1[j]/beta_std[j]))
+}
+cat(sprintf("\n  Rc₁ = %.4f | R = %.4f | Rc₁/R = %.4f\n",
+            res_cc1$cor[1], sqrt(summary(mod)$r.squared),
+            res_cc1$cor[1]/sqrt(summary(mod)$r.squared)))
+cat("\n  → La colonne « Rapport » est identique pour toutes les variables,\n")
+cat("    ce qui confirme la proportionnalité entre CANCOR et régression.\n")
+```
+
+## Résumé du chapitre
+
+Ce chapitre a présenté les fonctions canoniques en détail :
+
+1. **Définition** : combinaisons linéaires $Xc_k = \mathbf{a}_k'\mathbf{X}$
+   et $Yc_k = \mathbf{b}_k'\mathbf{Y}$ maximisant $Rc_k$
+
+2. **Coefficients bruts** : poids dans les unités originales — servent
+   à calculer les scores canoniques
+
+3. **Coefficients standardisés** : $a_{kj}^* = a_{kj} \times s_{X_j}$
+   — permettent de comparer les contributions relatives (analogues aux β)
+
+4. **Limites** :
+   - Instabilité en présence de multicolinéarité
+   - Phénomène de suppression
+   - Variabilité inter-échantillons (démontrée par bootstrap)
+
+5. **Recommandation** : utiliser les coefficients standardisés pour
+   identifier les variables candidates, mais **confirmer avec la
+   structure canonique** (chapitre suivant)
+
+6. **Interprétation substantielle** : identifier les variables
+   dominantes, vérifier avec la structure, nommer la dimension
+
+7. **Lien avec la régression** : quand $q=1$, les coefficients canoniques
+   sont proportionnels aux coefficients $\beta$ de la régression
+
+## Références du chapitre
+
+Barcikowski, R.S., & Stevens, J.P. (1975). A Monte Carlo study of the
+stability of canonical correlations, canonical weights and canonical
+variate-variable correlations. *Multivariate Behavioral Research*,
+10(3), 353–364.
+
+Cohen, J., Cohen, P., West, S.G., & Aiken, L.S. (2003). *Applied
+multiple regression/correlation analysis for the behavioral sciences*
+(3e éd.). Lawrence Erlbaum.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.
+
+Thompson, B. (1984). *Canonical correlation analysis: Uses and
+interpretation*. Sage.

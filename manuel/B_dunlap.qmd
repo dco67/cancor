@@ -1,0 +1,543 @@
+# Approche de Dunlap — Tableaux de contingence et CANCOR {#sec-dunlap .unnumbered}
+
+```{r setup-dunlap}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCP)
+library(reshape2)
+library(gridExtra)
+```
+
+Cet appendice présente l'approche de Dunlap (1994) pour l'analyse
+des tableaux de contingence via la CANCOR. Cette méthode élégante
+montre le lien mathématique exact entre l'analyse des correspondances
+(AFC) et la CANCOR sur variables dummy, tout en offrant une voie
+alternative plus directe pour analyser les tableaux de contingence.
+
+## Le problème
+
+Lorsqu'on dispose d'un tableau de contingence $R \times C$, plusieurs
+approches sont possibles :
+
+1. **Test du chi-deux** : teste l'indépendance mais ne mesure pas
+   la structure des associations
+2. **Analyse des correspondances** (AFC) : révèle la structure mais
+   nécessite des calculs matriciels spécifiques
+3. **CANCOR sur dummy variables** : convertit le tableau en variables
+   indicatrices et applique la CANCOR — correct mais laborieux
+4. **Approche de Dunlap** : calcul direct via une matrice $N$ simple,
+   mathématiquement équivalent aux deux précédentes
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📊 Tableau RxC** permet de saisir directement un tableau
+de contingence. L'application le convertit automatiquement en variables
+dummy et effectue la CANCOR — une implémentation de l'approche
+discutée dans cet appendice.
+:::
+
+## La matrice N de Dunlap
+
+### Construction
+
+Soit un tableau de contingence $\mathbf{F}$ de dimensions $R \times C$
+avec les effectifs $f_{ij}$. Notons :
+
+- $T_{r_i} = \sum_j f_{ij}$ : total de la ligne $i$
+- $T_{c_j} = \sum_i f_{ij}$ : total de la colonne $j$
+- $N = \sum_{ij} f_{ij}$ : effectif total
+
+La **matrice N de Dunlap** est définie par :
+
+$$N_{ij} = \frac{f_{ij}}{\sqrt{T_{r_i} \times T_{c_j}}}$$
+
+C'est simplement chaque effectif divisé par la racine carrée du produit
+de son total de ligne et de son total de colonne.
+
+### Interprétation
+
+La matrice $N$ est en fait une version standardisée du tableau de
+contingence. Elle est directement liée aux **résidus de Pearson** :
+
+$$e_{ij} = \frac{f_{ij} - f_{ij}^{(ind)}}{\sqrt{f_{ij}^{(ind)}}}$$
+
+où $f_{ij}^{(ind)} = T_{r_i} \times T_{c_j} / N$ est l'effectif
+attendu sous l'hypothèse d'indépendance. On peut montrer que :
+
+$$N_{ij} = \frac{e_{ij}}{\sqrt{N}} + \frac{\sqrt{T_{r_i} \times T_{c_j}}}{N}$$
+
+::: {.callout-important title="Propriété clé"}
+
+Les **valeurs propres** de la matrice $N'N$ sont directement liées
+aux **corrélations canoniques** de la CANCOR sur les variables dummy
+correspondantes :
+
+$$\lambda_k(N'N) \approx Rc_k^2$$
+
+Et les valeurs propres de $N'N$ (hormis la plus grande, égale à 1
+sous indépendance) sont également liées aux **valeurs singulières**
+de l'AFC :
+
+$$\lambda_k(N'N) = \sigma_k^2 \quad \text{(valeurs singulières de l'AFC au carré)}$$
+:::
+
+## Implémentation R
+
+### La fonction `analyse_contingence_verbose()`
+
+```{r fonction-dunlap}
+#| echo: true
+#| code-fold: false
+
+analyse_contingence <- function(tab, digits=4) {
+
+  tab <- as.matrix(tab)
+  if (!is.numeric(tab)) stop("Éléments non numériques.")
+  if (any(tab < 0))     stop("Effectifs négatifs.")
+
+  Tr <- rowSums(tab)
+  Tc <- colSums(tab)
+  N_tot <- sum(tab)
+
+  if (any(Tr == 0)) stop("Ligne avec total nul.")
+  if (any(Tc == 0)) stop("Colonne avec total nul.")
+
+  # Matrice N de Dunlap
+  N_mat <- sweep(tab, 1, sqrt(Tr), "/")
+  N_mat <- sweep(N_mat, 2, sqrt(Tc), "/")
+
+  # Valeurs propres de N'N
+  NtN <- t(N_mat) %*% N_mat
+  eig <- eigen(NtN)
+
+  # Corrélations canoniques ≈ sqrt(valeurs propres - 1re)
+  # La première valeur propre = 1 (triviale)
+  vp_ord <- sort(eig$values, decreasing=TRUE)
+  Rc_approx <- sqrt(pmax(0, vp_ord[-1]))  # exclure la 1re
+
+  list(
+    tableau        = tab,
+    N_tot          = N_tot,
+    totaux_lignes  = Tr,
+    totaux_colonnes= Tc,
+    N_mat          = N_mat,
+    NtN            = NtN,
+    valeurs_propres= vp_ord,
+    Rc_approx      = Rc_approx,
+    eig            = eig)
+}
+```
+
+### Application au tableau exemple
+
+Reprenons le tableau de Dunlap (3×4) :
+
+```{r}
+#| label: tbl-tableau-exemple
+#| tbl-cap: "Tableau de contingence 3×4 (exemple de Dunlap)"
+#| echo: true
+#| code-fold: false
+
+# Tableau de contingence 3×4
+tab <- matrix(c(76, 115, 41, 77,
+                64,  82,  8, 12,
+                11,   6,  2,  6),
+              nrow=3, byrow=TRUE)
+rownames(tab) <- paste0("Ligne", 1:3)
+colnames(tab) <- paste0("Col",   1:4)
+
+# Affichage du tableau avec marges
+tab_avec_marges <- addmargins(tab)
+kable(tab_avec_marges,
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  row_spec(nrow(tab_avec_marges), bold=TRUE,
+           background="#fff3cd") |>
+  column_spec(ncol(tab_avec_marges)+1, bold=TRUE,
+              background="#fff3cd")
+```
+
+```{r calcul-dunlap}
+#| echo: true
+#| code-fold: false
+
+res_d <- analyse_contingence(tab)
+
+cat(sprintf("N total = %d\n\n", res_d$N_tot))
+
+cat("Totaux de lignes (Tr) :\n")
+print(res_d$totaux_lignes)
+
+cat("\nTotaux de colonnes (Tc) :\n")
+print(res_d$totaux_colonnes)
+
+cat("\nMatrice N de Dunlap :\n")
+print(round(res_d$N_mat, 4))
+
+cat("\nMatrice N'N :\n")
+print(round(res_d$NtN, 4))
+
+cat("\nValeurs propres de N'N :\n")
+print(round(res_d$valeurs_propres, 6))
+```
+
+### Visualisation de la matrice N
+
+```{r fig-heatmap-N}
+#| echo: false
+#| fig-cap: "Heatmap de la matrice N de Dunlap — les valeurs hautes (bleu) indiquent des cellules sur-représentées par rapport à l'indépendance"
+#| fig-height: 3.5
+
+df_N <- melt(res_d$N_mat)
+ggplot(df_N, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white", linewidth=0.8) +
+  geom_text(aes(label=round(value, 3)), size=4) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=mean(res_d$N_mat),
+                       name="Nᵢⱼ") +
+  scale_y_discrete(limits=rev) +
+  labs(title="Matrice N de Dunlap",
+       subtitle="Nᵢⱼ = fᵢⱼ / sqrt(Trᵢ × Tcⱼ)",
+       x=NULL, y=NULL) +
+  theme_minimal(base_size=12)
+```
+
+## Comparaison avec la CANCOR sur dummy
+
+### Construction des dummy variables
+
+```{r cancor-dummy}
+#| echo: true
+#| code-fold: false
+
+# Reconstruire les données individuelles depuis le tableau
+N_tot <- sum(tab)
+R_tab <- nrow(tab); C_tab <- ncol(tab)
+
+# Créer un individu par cellule (répété selon l'effectif)
+lignes <- rep(1:R_tab, rowSums(tab))
+cols_v <- unlist(mapply(function(r, cnt) rep(1:C_tab, cnt),
+                        1:R_tab, as.data.frame(t(tab))))
+
+# Dummy coding (R-1 et C-1 colonnes)
+X_dummy <- matrix(0, N_tot, R_tab-1)
+Y_dummy <- matrix(0, N_tot, C_tab-1)
+for (m in 2:R_tab) X_dummy[, m-1] <- as.integer(lignes == m)
+for (m in 2:C_tab) Y_dummy[, m-1] <- as.integer(cols_v == m)
+colnames(X_dummy) <- paste0("L", 2:R_tab)
+colnames(Y_dummy) <- paste0("C", 2:C_tab)
+
+cat(sprintf("Données individuelles : N=%d individus\n", N_tot))
+cat(sprintf("Variables dummy X : %d colonnes (R-1=%d)\n",
+            ncol(X_dummy), R_tab-1))
+cat(sprintf("Variables dummy Y : %d colonnes (C-1=%d)\n",
+            ncol(Y_dummy), C_tab-1))
+
+# CANCOR sur dummy
+res_cc <- cancor(X_dummy, Y_dummy)
+
+cat("\nCorrélations canoniques (CANCOR sur dummy) :\n")
+print(round(res_cc$cor, 6))
+```
+
+### Comparaison avec l'approche de Dunlap
+
+```{r comparaison}
+#| echo: true
+#| code-fold: false
+
+# Valeurs propres de Dunlap (hors la première = 1)
+vp_dunlap <- res_d$valeurs_propres
+# Les s = min(R-1, C-1) premières valeurs propres significatives
+s <- min(R_tab-1, C_tab-1)
+
+cat("Comparaison CANCOR dummy vs Approche de Dunlap\n")
+cat("═══════════════════════════════════════════════\n\n")
+cat(sprintf("  %-6s  %12s  %12s  %12s\n",
+            "Dim","Rc²(CANCOR)","λₖ(Dunlap)","Différence"))
+cat("  ──────────────────────────────────────────────\n")
+for (k in 1:s) {
+  rc2   <- res_cc$cor[k]^2
+  lam   <- vp_dunlap[k+1]  # +1 car la 1re vp = 1 est triviale
+  cat(sprintf("  %-6s  %12.6f  %12.6f  %12.2e\n",
+              paste0("Dim ", k), rc2, lam, abs(rc2-lam)))
+}
+cat("\n  → Les valeurs propres de N'N (hors λ₁=1)\n")
+cat("    sont pratiquement identiques aux Rcₖ²\n")
+cat("    de la CANCOR sur variables dummy.\n")
+```
+
+## Comparaison avec l'analyse des correspondances
+
+```{r comparaison-afc}
+#| echo: true
+#| code-fold: false
+
+# Vérifier si le package ca est disponible
+if (requireNamespace("ca", quietly=TRUE)) {
+  mod_ca <- ca::ca(tab)
+
+  cat("Comparaison AFC vs Dunlap vs CANCOR dummy\n")
+  cat("═══════════════════════════════════════════════════════\n\n")
+  cat(sprintf("  %-6s  %12s  %12s  %12s\n",
+              "Dim","σ²_k (AFC)","λₖ(Dunlap)","Rc²(CANCOR)"))
+  cat("  ─────────────────────────────────────────────────────\n")
+  for (k in 1:s) {
+    sv2  <- mod_ca$sv[k]^2
+    lam  <- vp_dunlap[k+1]
+    rc2  <- res_cc$cor[k]^2
+    cat(sprintf("  %-6s  %12.6f  %12.6f  %12.6f\n",
+                paste0("Dim ", k), sv2, lam, rc2))
+  }
+  cat("\n  σ²_k = valeurs singulières² de l'AFC\n")
+  cat("  λₖ  = valeurs propres de N'N (Dunlap)\n")
+  cat("  Rc²  = corrélations canoniques² (CANCOR dummy)\n")
+  cat("\n  → Les trois méthodes donnent des résultats\n")
+  cat("    pratiquement identiques.\n")
+
+} else {
+  cat("Package 'ca' non disponible.\n")
+  cat("Installez-le avec : install.packages('ca')\n\n")
+  cat("Comparaison Dunlap vs CANCOR :\n")
+  for (k in 1:s) {
+    cat(sprintf("  Dim %d : λₖ=%.6f  Rc²=%.6f\n",
+                k, vp_dunlap[k+1], res_cc$cor[k]^2))
+  }
+}
+```
+
+```{r fig-comparaison}
+#| echo: false
+#| fig-cap: "Comparaison graphique des trois approches — les valeurs propres de N'N (Dunlap), les valeurs singulières² de l'AFC et les Rc² de la CANCOR sur dummy sont pratiquement identiques"
+#| fig-height: 4
+
+rc2_vals  <- res_cc$cor[1:s]^2
+lam_vals  <- vp_dunlap[2:(s+1)]
+
+if (requireNamespace("ca", quietly=TRUE)) {
+  mod_ca  <- ca::ca(tab)
+  sv2_vals <- mod_ca$sv[1:s]^2
+  df_comp <- data.frame(
+    Dim     = rep(paste0("Dim ", 1:s), 3),
+    Methode = rep(c("AFC (σ²_k)",
+                    "Dunlap (λₖ)",
+                    "CANCOR dummy (Rc²)"), each=s),
+    Valeur  = c(sv2_vals, lam_vals, rc2_vals))
+} else {
+  df_comp <- data.frame(
+    Dim     = rep(paste0("Dim ", 1:s), 2),
+    Methode = rep(c("Dunlap (λₖ)",
+                    "CANCOR dummy (Rc²)"), each=s),
+    Valeur  = c(lam_vals, rc2_vals))
+}
+
+ggplot(df_comp, aes(x=Dim, y=Valeur,
+                    fill=Methode, group=Methode)) +
+  geom_col(position=position_dodge(0.7),
+           width=0.6, alpha=0.85) +
+  geom_text(aes(label=round(Valeur, 4)),
+            position=position_dodge(0.7),
+            vjust=-0.4, size=3) +
+  scale_fill_manual(
+    values=c("AFC (σ²_k)"="#4C72B0",
+             "Dunlap (λₖ)"="#DD8452",
+             "CANCOR dummy (Rc²)"="#55A868")) +
+  scale_y_continuous(limits=c(0, 0.5)) +
+  labs(title="Équivalence des trois approches",
+       subtitle="AFC, Dunlap et CANCOR donnent les mêmes valeurs",
+       x=NULL, y="Valeur propre / Rc²",
+       fill=NULL) +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+## Interprétation de l'inertie
+
+### Inertie totale et chi-deux
+
+L'inertie totale du tableau est directement liée au chi-deux :
+
+$$\text{Inertie totale} = \frac{\chi^2}{N} = \sum_{k=1}^{s} \lambda_k$$
+
+(où les $\lambda_k$ sont les valeurs propres de $N'N$ excluant la
+première valeur propre triviale égale à 1).
+
+```{r inertie}
+#| echo: true
+#| code-fold: false
+
+# Test du chi-deux
+chi2_test <- chisq.test(tab)
+
+# Inertie via Dunlap
+inertie_dunlap <- sum(vp_dunlap[2:(s+1)])
+
+# Inertie via chi-deux
+inertie_chi2 <- chi2_test$statistic / sum(tab)
+
+cat("═══════════════════════════════════════════\n")
+cat("  INERTIE DU TABLEAU\n")
+cat("═══════════════════════════════════════════\n\n")
+cat(sprintf("  Chi-deux = %.4f  (df=%d, p=%s)\n",
+            chi2_test$statistic,
+            chi2_test$parameter,
+            ifelse(chi2_test$p.value<0.001,"<0.001",
+                   round(chi2_test$p.value,4))))
+cat(sprintf("  Inertie = χ²/N = %.4f/%.0f = %.6f\n",
+            chi2_test$statistic, sum(tab), inertie_chi2))
+cat(sprintf("  Inertie (Dunlap) = Σλₖ = %.6f\n",
+            inertie_dunlap))
+cat(sprintf("  Différence = %.2e\n\n",
+            abs(inertie_chi2-inertie_dunlap)))
+
+cat("  Décomposition par dimension :\n")
+cat(sprintf("  %-8s  %10s  %10s\n",
+            "Dim","λₖ","% Inertie"))
+cat("  ────────────────────────────\n")
+for (k in 1:s) {
+  lam <- vp_dunlap[k+1]
+  cat(sprintf("  %-8s  %10.6f  %9.1f%%\n",
+              paste0("Dim ",k), lam,
+              100*lam/inertie_dunlap))
+}
+cat("  ────────────────────────────\n")
+cat(sprintf("  %-8s  %10.6f  %9.1f%%\n",
+            "Total", inertie_dunlap, 100.0))
+```
+
+## Avantages de l'approche de Dunlap
+
+```{r}
+#| label: tbl-tableau-avantages
+#| tbl-cap: "Comparaison des trois approches pour les tableaux de contingence"
+#| echo: false
+df_av <- data.frame(
+  Aspect = c(
+    "Complexité de calcul",
+    "Données requises",
+    "Lien avec CANCOR",
+    "Lien avec AFC",
+    "Interprétation",
+    "Disponibilité en R",
+    "Usage pédagogique"),
+  CANCOR_dummy = c(
+    "Élevée — créer N individus dummy",
+    "Données individuelles (N lignes)",
+    "Direct — c'est la CANCOR",
+    "Approximation",
+    "Via coefficients de structure",
+    "cancor() + code manuel",
+    "Illustre la CANCOR"),
+  AFC = c(
+    "Modérée — décomposition SVD",
+    "Tableau de contingence",
+    "Valeurs singulières ≈ Rcₖ",
+    "Direct — c'est l'AFC",
+    "Via coordonnées et contributions",
+    "ca::ca() direct",
+    "Méthode standard"),
+  Dunlap = c(
+    "Faible — matrice N simple",
+    "Tableau de contingence",
+    "λₖ(N'N) = Rcₖ² exactement",
+    "σ²_k(AFC) = λₖ(N'N) exactement",
+    "Via valeurs propres",
+    "Implémentation manuelle",
+    "Illustre l'équivalence"))
+kable(df_av,
+      col.names=c("Aspect","CANCOR sur dummy","AFC","Dunlap"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=10) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(4, background="#f0f7ee")
+```
+
+## Exemple complet commenté
+
+Reprenons le tableau 3×4 et interprétons les résultats :
+
+```{r exemple-complet}
+#| echo: true
+#| code-fold: true
+
+cat("═══════════════════════════════════════════════════════\n")
+cat("  ANALYSE COMPLÈTE — Tableau 3×4 (Dunlap, 1994)\n")
+cat("═══════════════════════════════════════════════════════\n\n")
+
+cat("1. TABLEAU DE CONTINGENCE\n")
+cat("─────────────────────────────────────────────────────\n")
+print(addmargins(tab))
+
+cat(sprintf("\n  N total = %d\n", sum(tab)))
+
+cat("\n2. TEST DU CHI-DEUX\n")
+cat("─────────────────────────────────────────────────────\n")
+chi2 <- chisq.test(tab)
+cat(sprintf("  χ²(%d) = %.4f, p %s\n",
+            chi2$parameter, chi2$statistic,
+            ifelse(chi2$p.value<0.001,"<0.001",
+                   sprintf("=%.4f",chi2$p.value))))
+cat(sprintf("  Inertie totale = χ²/N = %.4f\n",
+            chi2$statistic/sum(tab)))
+cat("  → Association significative entre lignes et colonnes\n")
+
+cat("\n3. DIMENSIONS CANONIQUES (Dunlap)\n")
+cat("─────────────────────────────────────────────────────\n")
+cat(sprintf("  s = min(R-1, C-1) = min(%d, %d) = %d\n",
+            nrow(tab)-1, ncol(tab)-1, s))
+for (k in 1:s) {
+  lam  <- vp_dunlap[k+1]
+  rc   <- sqrt(lam)
+  pct  <- 100*lam/sum(vp_dunlap[2:(s+1)])
+  cat(sprintf("  Dim %d : λₖ = %.4f (Rc_%d ≈ %.4f) — %.1f%% de l'inertie\n",
+              k, lam, k, rc, pct))
+}
+
+cat("\n4. INTERPRETATION\n")
+cat("─────────────────────────────────────────────────────\n")
+pct1 <- 100*vp_dunlap[2]/sum(vp_dunlap[2:(s+1)])
+cat(sprintf("  La dimension 1 capture %.1f%% de l'inertie totale.\n", pct1))
+cat(sprintf("  Rc₁ ≈ %.3f : association modérée à forte\n", sqrt(vp_dunlap[2])))
+if (s >= 2) {
+  pct2 <- 100*vp_dunlap[3]/sum(vp_dunlap[2:(s+1)])
+  cat(sprintf("  La dimension 2 capture %.1f%% de l'inertie résiduelle.\n", pct2))
+}
+```
+
+## Résumé de l'appendice
+
+L'approche de Dunlap (1994) offre une voie élégante et directe pour
+analyser les tableaux de contingence via la CANCOR :
+
+1. **La matrice N** : $N_{ij} = f_{ij}/\sqrt{T_{r_i} \times T_{c_j}}$
+   est une standardisation simple des effectifs observés
+
+2. **Les valeurs propres de N'N** sont exactement égales aux :
+   - Carrés des corrélations canoniques ($Rc_k^2$) de la CANCOR
+     sur dummy variables
+   - Carrés des valeurs singulières ($\sigma_k^2$) de l'AFC
+
+3. **L'inertie totale** : $\sum \lambda_k = \chi^2/N$ — lien direct
+   avec le test du chi-deux
+
+4. **Avantage pratique** : calcul direct depuis le tableau, sans avoir
+   à créer les $N$ lignes de données individuelles avec dummy variables
+
+5. **Usage recommandé** :
+   - Pour comprendre les liens entre CANCOR et AFC
+   - Pour des calculs rapides sur des tableaux de contingence
+   - Pour la pédagogie — illustre l'unité des méthodes multivariées
+
+## Référence
+
+Dunlap, W.P. (1994). Canonical correlation and chi-square:
+Relationships and interpretation. *Journal of General Psychology*,
+121(1), 85–91.

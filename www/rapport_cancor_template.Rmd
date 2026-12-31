@@ -1,0 +1,430 @@
+---
+title: "CANCOR - Rapport complet d'analyse canonique"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    theme: flatly
+  word_document:
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=FALSE, warning=FALSE, message=FALSE,
+                      fig.width=8, fig.height=5)
+library(knitr)
+library(ggplot2)
+library(CCP)
+library(tidyr)
+```
+
+```{r data, include=FALSE}
+df     <- readRDS(rds_df)
+params <- readRDS(rds_p)
+sects  <- readRDS(rds_s)
+p  <- params$p; q <- params$q; s <- params$s; N <- params$N
+X  <- as.matrix(df[, 1:p])
+Y  <- as.matrix(df[, (p+1):(p+q)])
+colnames(X) <- paste0("X", 1:p)
+colnames(Y) <- paste0("Y", 1:q)
+res  <- cancor(X, Y)
+rc   <- res$cor
+Xc   <- scale(X); Yc <- scale(Y)
+U    <- Xc %*% res$xcoef
+V    <- Yc %*% res$ycoef
+Rxx  <- cor(X); Ryy <- cor(Y); Rxy <- cor(X, Y)
+load_x <- cor(Xc, U[, 1:s, drop=FALSE])
+load_y <- cor(Yc, V[, 1:s, drop=FALSE])
+colnames(load_x) <- paste0("U", 1:s)
+colnames(load_y) <- paste0("V", 1:s)
+sdX <- apply(X, 2, sd); sdY <- apply(Y, 2, sd)
+coef_x_std <- diag(sdX) %*% res$xcoef[, 1:s, drop=FALSE]
+coef_y_std <- diag(sdY) %*% res$ycoef[, 1:s, drop=FALSE]
+rownames(coef_x_std) <- colnames(X)
+rownames(coef_y_std) <- colnames(Y)
+colnames(coef_x_std) <- paste0("U", 1:s)
+colnames(coef_y_std) <- paste0("V", 1:s)
+ve_x <- colMeans(load_x^2)
+ve_y <- colMeans(load_y^2)
+rd_x <- ve_x * rc[1:s]^2
+rd_y <- ve_y * rc[1:s]^2
+```
+
+```{r params, eval=("params" %in% sects)}
+kable(data.frame(
+  Parametre = c("N (observations)", "p (variables X)", "q (variables Y)",
+                "s (dimensions canoniques)",
+                paste0("rc", 1:s, " theorique"),
+                "rxx (corr. intra X)", "ryy (corr. intra Y)"),
+  Valeur = c(params$N, params$p, params$q, params$s,
+             round(params$rc[1:s], 2),
+             params$rxx, params$ryy)),
+  caption = "Parametres de la simulation CANCOR",
+  align = c("l","r"))
+```
+
+```{r params-texte, eval=("params" %in% sects), results="asis"}
+cat(sprintf(
+  "Cette analyse canonique porte sur **%d observations** avec **%d variables X** et **%d variables Y**, produisant **%d dimensions canoniques**.\n\n",
+  N, p, q, s))
+```
+
+# 2. Matrices de correlation {.tabset}
+
+```{r matrices, eval=("matrices" %in% sects), results="asis"}
+cat("## Rxx\n\n")
+```
+
+```{r rxx-plot, eval=("matrices" %in% sects), fig.height=3.5}
+df_rxx <- reshape2::melt(Rxx)
+ggplot(df_rxx, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white") +
+  geom_text(aes(label=round(value,2)), size=3.5) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1)) +
+  scale_y_discrete(limits=rev) +
+  labs(title="Rxx - Correlations entre variables X", x=NULL, y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(axis.text.x=element_text(angle=45, hjust=1))
+```
+
+```{r rxx-table, eval=("matrices" %in% sects)}
+kable(round(Rxx, 3), caption="Matrice Rxx")
+```
+
+```{r ryy-plot, eval=("matrices" %in% sects), fig.height=3.5}
+df_ryy <- reshape2::melt(Ryy)
+ggplot(df_ryy, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white") +
+  geom_text(aes(label=round(value,2)), size=3.5) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1)) +
+  scale_y_discrete(limits=rev) +
+  labs(title="Ryy - Correlations entre variables Y", x=NULL, y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(axis.text.x=element_text(angle=45, hjust=1))
+```
+
+```{r ryy-table, eval=("matrices" %in% sects)}
+kable(round(Ryy, 3), caption="Matrice Ryy")
+```
+
+```{r rxy-plot, eval=("matrices" %in% sects), fig.height=3.5}
+df_rxy <- reshape2::melt(Rxy)
+ggplot(df_rxy, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white") +
+  geom_text(aes(label=round(value,2)), size=3.5) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1)) +
+  scale_y_discrete(limits=rev) +
+  labs(title="Rxy - Correlations inter-ensembles", x=NULL, y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(axis.text.x=element_text(angle=45, hjust=1))
+```
+
+```{r rxy-table, eval=("matrices" %in% sects)}
+kable(round(Rxy, 3), caption="Matrice Rxy")
+```
+
+# 3. Correlations canoniques et tests
+
+```{r rc-table, eval=("rc" %in% sects)}
+res_w <- p.asym(rc, N, p, q, tstat="Wilks")
+nr    <- length(res_w$stat)
+df_rc <- data.frame(
+  Dimension = paste0("rc", 1:nr),
+  rc        = round(rc[1:nr], 4),
+  rc2       = round(rc[1:nr]^2, 4),
+  Wilks     = round(res_w$stat, 4),
+  F         = round(res_w$approx, 3),
+  df1       = round(res_w$df1, 1),
+  df2       = round(res_w$df2, 1),
+  p         = ifelse(res_w$p.value < 0.001, "<0.001",
+                     round(res_w$p.value, 4)))
+kable(df_rc,
+      col.names = c("Dimension","rc","rc2","Wilks L","F","df1","df2","p-value"),
+      caption   = "Correlations canoniques et tests de Wilks Lambda sequentiels")
+```
+
+```{r rc-plot, eval=("rc" %in% sects), fig.height=4}
+df_bar <- data.frame(
+  Dim  = rep(paste0("rc", 1:s), 2),
+  Type = rep(c("rc","rc2"), each=s),
+  Val  = c(rc[1:s], rc[1:s]^2))
+ggplot(df_bar, aes(x=Dim, y=Val, fill=Type)) +
+  geom_col(position="dodge", alpha=0.8) +
+  scale_fill_manual(values=c(rc="#4C72B0", rc2="#DD8452"),
+                    labels=c("rc","rc2")) +
+  geom_text(aes(label=round(Val,3)),
+            position=position_dodge(0.9), vjust=-0.5, size=3.5) +
+  scale_y_continuous(limits=c(0,1)) +
+  labs(title="Correlations canoniques", x=NULL, y="Valeur", fill=NULL) +
+  theme_minimal(base_size=12) + theme(legend.position="bottom")
+```
+
+```{r rc-interp, eval=("rc" %in% sects), results="asis"}
+res_w <- p.asym(rc, N, p, q, tstat="Wilks")
+for (k in seq_len(length(res_w$stat))) {
+  pv  <- res_w$p.value[k]
+  sig <- if (pv < 0.001) "hautement significative (p < 0.001)" else
+         if (pv < 0.01)  "tres significative (p < 0.01)"       else
+         if (pv < 0.05)  "significative (p < 0.05)"            else
+                         "non significative (p >= 0.05)"
+  force_val <- if (rc[k]^2 >= 0.50) "forte" else
+               if (rc[k]^2 >= 0.25) "moderee" else "faible"
+  cat(sprintf(
+    "**Dimension %d** : rc%d = %.3f (rc%d2 = %.3f) -- relation **%s**\n\n",
+    k, k, rc[k], k, rc[k]^2, force_val))
+  cat(sprintf(
+    "Le test de Wilks Lambda indique une relation **%s** (Lambda = %.4f, F = %.3f, p = %s).\n\n",
+    sig, res_w$stat[k], res_w$approx[k],
+    ifelse(pv < 0.001, "< 0.001", as.character(round(pv, 4)))))
+}
+```
+
+```{r quatre-tests, eval=("rc" %in% sects)}
+nms   <- c("Wilks","Hotelling","Pillai","Roy")
+df_4  <- do.call(rbind, lapply(nms, function(nm) {
+  r <- tryCatch(p.asym(rc, N, p, q, tstat=nm), error=function(e) NULL)
+  if (is.null(r)) return(NULL)
+  data.frame(Critere=nm,
+             Dim    =paste0("rc", seq_len(length(r$stat))),
+             stat   =round(r$stat, 4),
+             F      =round(r$approx, 3),
+             p      =ifelse(r$p.value < 0.001, "<0.001",
+                            as.character(round(r$p.value, 4))))
+}))
+kable(df_4, caption="Comparaison des 4 criteres multivaries")
+```
+
+# 4. Fonctions canoniques
+
+```{r coef-x, eval=("fonctions" %in% sects)}
+kable(round(coef_x_std, 4),
+      caption="Coefficients standardises - Ensemble X")
+```
+
+```{r coef-y, eval=("fonctions" %in% sects)}
+kable(round(coef_y_std, 4),
+      caption="Coefficients standardises - Ensemble Y")
+```
+
+```{r coef-interp, eval=("fonctions" %in% sects), results="asis"}
+for (k in seq_len(s)) {
+  cx    <- coef_x_std[, k]
+  cy    <- coef_y_std[, k]
+  ox    <- names(sort(abs(cx), decreasing=TRUE))
+  oy    <- names(sort(abs(cy), decreasing=TRUE))
+  cat(sprintf("**Dimension %d** (rc%d = %.3f) :\n\n", k, k, rc[k]))
+  cat("*Ensemble X :* ")
+  for (v in ox) cat(sprintf("%s (b=%+.3f)  ", v, cx[v]))
+  cat("\n\n")
+  cat("*Ensemble Y :* ")
+  for (v in oy) cat(sprintf("%s (b=%+.3f)  ", v, cy[v]))
+  cat("\n\n")
+  cat(sprintf("Variable X dominante : **%s** | Variable Y dominante : **%s**\n\n",
+              ox[1], oy[1]))
+}
+```
+
+# 5. Structure canonique
+
+```{r load-x, eval=("structure" %in% sects)}
+kable(round(load_x, 4), caption="Loadings X -> U")
+```
+
+```{r load-y, eval=("structure" %in% sects)}
+kable(round(load_y, 4), caption="Loadings Y -> V")
+```
+
+```{r load-heatmap, eval=("structure" %in% sects), fig.height=5}
+lx_df <- as.data.frame(load_x)
+lx_df$Variable <- rownames(load_x)
+lx_df$Ensemble <- "X"
+ly_df <- as.data.frame(load_y)
+names(ly_df)[seq_len(s)] <- paste0("U", seq_len(s))
+ly_df$Variable <- rownames(load_y)
+ly_df$Ensemble <- "Y"
+df_all  <- rbind(lx_df, ly_df)
+df_long <- pivot_longer(df_all, cols=paste0("U", seq_len(s)),
+                        names_to="Dim", values_to="Loading")
+ggplot(df_long, aes(x=Dim, y=Variable, fill=Loading)) +
+  geom_tile(color="white") +
+  geom_text(aes(label=round(Loading, 2)), size=3.5) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1)) +
+  facet_wrap(~Ensemble, scales="free_y") +
+  labs(title="Heatmap des loadings canoniques", x=NULL, y=NULL) +
+  theme_minimal(base_size=12)
+```
+
+```{r load-interp, eval=("structure" %in% sects), results="asis"}
+for (k in seq_len(s)) {
+  lx_k  <- load_x[, k]
+  ly_k  <- load_y[, k]
+  dom_x <- names(lx_k)[abs(lx_k) >= 0.30]
+  dom_y <- names(ly_k)[abs(ly_k) >= 0.30]
+  cat(sprintf("**Dimension %d** :\n\n", k))
+  if (length(dom_x) > 0) {
+    cat("*Variables X (|r| >= 0.30) :* ")
+    for (v in dom_x) cat(sprintf("%s (r=%+.3f)  ", v, lx_k[v]))
+    cat("\n\n")
+  } else {
+    vm <- names(which.max(abs(lx_k)))
+    cat(sprintf("*Aucune variable X ne depasse 0.30 -- max : %s (r=%.3f)*\n\n",
+                vm, lx_k[vm]))
+  }
+  if (length(dom_y) > 0) {
+    cat("*Variables Y (|r| >= 0.30) :* ")
+    for (v in dom_y) cat(sprintf("%s (r=%+.3f)  ", v, ly_k[v]))
+    cat("\n\n")
+  } else {
+    vm <- names(which.max(abs(ly_k)))
+    cat(sprintf("*Aucune variable Y ne depasse 0.30 -- max : %s (r=%.3f)*\n\n",
+                vm, ly_k[vm]))
+  }
+}
+```
+
+# 6. Indices de redondance
+
+```{r rd-table, eval=("redondance" %in% sects)}
+df_rd <- data.frame(
+  Dimension = paste0("rc", seq_len(s)),
+  rc2       = round(rc[seq_len(s)]^2, 4),
+  VE_X      = round(ve_x, 4),
+  Rd_X_Y    = round(rd_x, 4),
+  VE_Y      = round(ve_y, 4),
+  Rd_Y_X    = round(rd_y, 4))
+kable(df_rd,
+      col.names = c("Dim","rc2","VE(X)","Rd(X|Y)","VE(Y)","Rd(Y|X)"),
+      caption   = "Variance extraite et indices de redondance")
+```
+
+```{r rd-interp, eval=("redondance" %in% sects), results="asis"}
+sl_x <- sum(rd_x)
+sl_y <- sum(rd_y)
+cat(sprintf(
+  "**Indice de Stewart-Love Rd(X|Y) = %.4f** : %.1f%% de la variance de X expliquee par Y.\n\n",
+  sl_x, sl_x * 100))
+cat(sprintf(
+  "**Indice de Stewart-Love Rd(Y|X) = %.4f** : %.1f%% de la variance de Y expliquee par X.\n\n",
+  sl_y, sl_y * 100))
+niv <- if (sl_y < 0.10) "faible" else if (sl_y < 0.30) "moderee" else "forte"
+cat(sprintf("La redondance est **%s**.\n\n", niv))
+```
+
+```{r rd-plot, eval=("redondance" %in% sects), fig.height=4}
+df_rd_long <- data.frame(
+  Dim    = rep(paste0("rc", seq_len(s)), 4),
+  Type   = rep(c("VE(X)","Rd(X|Y)","VE(Y)","Rd(Y|X)"), each=s),
+  Valeur = c(ve_x, rd_x, ve_y, rd_y))
+df_rd_long$Type <- factor(df_rd_long$Type,
+  levels=c("VE(X)","Rd(X|Y)","VE(Y)","Rd(Y|X)"))
+ggplot(df_rd_long, aes(x=Dim, y=Valeur, fill=Type)) +
+  geom_col(position="dodge", alpha=0.8) +
+  scale_fill_manual(values=c("#4C72B0","#93B7D8","#DD8452","#EBB98A")) +
+  scale_y_continuous(labels=scales::percent) +
+  labs(title="Variance extraite et redondance", x=NULL, y="Proportion", fill=NULL) +
+  theme_minimal(base_size=12) + theme(legend.position="bottom")
+```
+
+# 7. Graphiques
+
+```{r uv1, eval=("graphiques" %in% sects), fig.height=5}
+df_uv <- data.frame(U1=U[,1], V1=V[,1])
+ggplot(df_uv, aes(x=U1, y=V1)) +
+  geom_point(alpha=0.5, color="#4C72B0", size=2) +
+  geom_smooth(method="lm", se=TRUE, color="#DD8452",
+              fill="#DD8452", alpha=0.2, linewidth=1) +
+  labs(title  = sprintf("Scores canoniques - Dimension 1  (rc1 = %.3f)", rc[1]),
+       subtitle = sprintf("rc12 = %.3f : %.1f%% de variance partagee",
+                          rc[1]^2, rc[1]^2*100),
+       x="U1 (scores X)", y="V1 (scores Y)") +
+  theme_minimal(base_size=12)
+```
+
+```{r uv2, eval=("graphiques" %in% sects && s >= 2), fig.height=5}
+if (s >= 2) {
+  df_uv2 <- data.frame(U2=U[,2], V2=V[,2])
+  ggplot(df_uv2, aes(x=U2, y=V2)) +
+    geom_point(alpha=0.5, color="#55A868", size=2) +
+    geom_smooth(method="lm", se=TRUE, color="#C44E52",
+                fill="#C44E52", alpha=0.2, linewidth=1) +
+    labs(title   = sprintf("Scores canoniques - Dimension 2  (rc2 = %.3f)", rc[2]),
+         subtitle = sprintf("rc22 = %.3f : %.1f%% de variance partagee",
+                            rc[2]^2, rc[2]^2*100),
+         x="U2 (scores X)", y="V2 (scores Y)") +
+    theme_minimal(base_size=12)
+}
+```
+
+```{r cercle, eval=("graphiques" %in% sects), fig.height=6}
+s2    <- min(2, s)
+lx2   <- load_x[, seq_len(s2), drop=FALSE]
+ly2   <- load_y[, seq_len(s2), drop=FALSE]
+df_ax <- data.frame(
+  V1  = lx2[,1],
+  V2  = if (s2 > 1) lx2[,2] else rep(0, nrow(lx2)),
+  var = rownames(lx2), ens="X")
+df_ay <- data.frame(
+  V1  = ly2[,1],
+  V2  = if (s2 > 1) ly2[,2] else rep(0, nrow(ly2)),
+  var = rownames(ly2), ens="Y")
+arr   <- rbind(df_ax, df_ay)
+theta <- seq(0, 2*pi, length.out=200)
+circ  <- data.frame(x=cos(theta), y=sin(theta))
+ggplot(arr, aes(x=V1, y=V2, color=ens)) +
+  geom_path(data=circ, aes(x=x, y=y), color="gray80", inherit.aes=FALSE) +
+  geom_segment(aes(x=0, y=0, xend=V1, yend=V2),
+               arrow=arrow(length=unit(0.2,"cm")), linewidth=0.9) +
+  geom_text(aes(x=V1*1.1, y=V2*1.1, label=var), size=3.5) +
+  scale_color_manual(values=c(X="#4C72B0", Y="#DD8452"), name="Ensemble") +
+  geom_hline(yintercept=0, linetype="dashed", color="gray70") +
+  geom_vline(xintercept=0, linetype="dashed", color="gray70") +
+  coord_fixed(xlim=c(-1.3,1.3), ylim=c(-1.3,1.3)) +
+  labs(title="Cercle des correlations canoniques",
+       x="Dimension 1", y="Dimension 2") +
+  theme_minimal(base_size=12) + theme(legend.position="bottom")
+```
+
+# 8. Conclusion generale
+
+```{r conclusion, results="asis"}
+res_w <- p.asym(rc, N, p, q, tstat="Wilks")
+n_sig <- sum(res_w$p.value < 0.05)
+sl_y  <- sum(ve_y * rc[seq_len(s)]^2)
+
+cat(sprintf(
+  "L'analyse canonique entre les %d variables X et les %d variables Y sur %d observations revele **%d dimension(s) significative(s)** sur %d possibles.\n\n",
+  p, q, N, n_sig, s))
+
+if (n_sig >= 1) {
+  cat(sprintf(
+    "La **premiere dimension** est la plus importante : rc1 = %.3f (rc12 = %.3f, %.1f%% de variance partagee).\n\n",
+    rc[1], rc[1]^2, rc[1]^2*100))
+}
+if (n_sig >= 2) {
+  cat(sprintf(
+    "La **deuxieme dimension** apporte une information complementaire : rc2 = %.3f (rc22 = %.3f).\n\n",
+    rc[2], rc[2]^2))
+}
+if (n_sig == 0) {
+  cat("Aucune dimension canonique n'est significative au seuil de 5%. Les deux ensembles sont independants.\n\n")
+}
+
+niv <- if (sl_y < 0.10) "faible" else if (sl_y < 0.30) "moderee" else "forte"
+cat(sprintf(
+  "L'indice de redondance de Stewart-Love Rd(Y|X) = %.4f (%.1f%%) indique une redondance **%s**.\n\n",
+  sl_y, sl_y*100, niv))
+
+if (sl_y < 0.10) {
+  cat("Malgre des correlations canoniques potentiellement significatives, les deux ensembles partagent peu de variance -- la relation est statistiquement presente mais pratiquement limitee.\n\n")
+} else if (sl_y < 0.30) {
+  cat("La relation entre les deux ensembles est substantielle et pratiquement significative.\n\n")
+} else {
+  cat("La relation est a la fois statistiquement et pratiquement significative -- les deux ensembles partagent une proportion importante de variance commune.\n\n")
+}
+```

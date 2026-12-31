@@ -1,0 +1,97 @@
+/* ============================================================
+   Styles personnalisés — Manuel CANCOR
+   ============================================================ */
+
+/* Lien application */
+.app-link {
+  background-color: #e8f4f8;
+  border-left: 4px solid #4C72B0;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 16px 0;
+  font-size: 0.92rem;
+}
+
+.app-link::before {
+  content: "🖥️ Dans l'application : ";
+  font-weight: bold;
+  color: #4C72B0;
+}
+
+/* Définitions */
+.definition {
+  background-color: #f0f7ee;
+  border-left: 4px solid #55A868;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 16px 0;
+}
+
+.definition::before {
+  content: "📐 Définition — ";
+  font-weight: bold;
+  color: #55A868;
+}
+
+/* Formules importantes */
+.formule {
+  background-color: #fef9e7;
+  border: 1px solid #f0c040;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 16px 0;
+  text-align: center;
+}
+
+/* Attention / piège */
+.piege {
+  background-color: #fdf2f2;
+  border-left: 4px solid #C44E52;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 16px 0;
+}
+
+.piege::before {
+  content: "⚠️ Piège fréquent — ";
+  font-weight: bold;
+  color: #C44E52;
+}
+
+/* Conseil */
+.conseil {
+  background-color: #f3f0f9;
+  border-left: 4px solid #8172B2;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 16px 0;
+}
+
+.conseil::before {
+  content: "💡 Conseil — ";
+  font-weight: bold;
+  color: #8172B2;
+}
+
+/* Tableaux */
+table {
+  font-size: 0.9rem;
+}
+
+/* Numéros de section */
+.header-section-number {
+  color: #4C72B0;
+  font-weight: bold;
+}
+
+/* Callouts personnalisés */
+.callout-app {
+  border-left-color: #4C72B0 !important;
+}
+
+/* En-tête de chapitre */
+h1.title {
+  color: #2c3e50;
+  border-bottom: 3px solid #4C72B0;
+  padding-bottom: 10px;
+}

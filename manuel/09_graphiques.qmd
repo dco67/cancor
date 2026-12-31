@@ -1,0 +1,732 @@
+# Graphiques et visualisation {#sec-graphiques}
+
+```{r setup-ch9}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+library(gridExtra)
+
+# Données PASEC Haïti
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45 + 12*niveau + rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42 + 11*niveau + rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48 + 10*niveau + rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+colnames(X_mat) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Y_mat) <- c("score_fr","score_math","score_eveil")
+
+# CANCOR
+res_base <- cancor(X_mat, Y_mat)
+Rc <- res_base$cor
+s  <- length(Rc)
+
+# Scores canoniques
+Xc_std    <- scale(X_mat)
+Yc_std    <- scale(Y_mat)
+Xc_scores <- scale(X_mat, scale=FALSE) %*% res_base$xcoef[, 1:s]
+Yc_scores <- scale(Y_mat, scale=FALSE) %*% res_base$ycoef[, 1:s]
+colnames(Xc_scores) <- paste0("Xc", 1:s)
+colnames(Yc_scores) <- paste0("Yc", 1:s)
+
+# Coefficients de structure
+struct_x <- cor(Xc_std, Xc_scores)
+struct_y <- cor(Yc_std, Yc_scores)
+colnames(struct_x) <- paste0("Xc", 1:s)
+colnames(struct_y) <- paste0("Yc", 1:s)
+
+# Coefficients canoniques standardisés
+sdX <- apply(X_mat, 2, sd); sdY <- apply(Y_mat, 2, sd)
+DX  <- diag(sdX); DY <- diag(sdY)
+coef_x_std <- DX %*% res_base$xcoef[, 1:s]
+coef_y_std <- DY %*% res_base$ycoef[, 1:s]
+rownames(coef_x_std) <- colnames(X_mat)
+rownames(coef_y_std) <- colnames(Y_mat)
+
+# Couleurs
+col_x <- "#4C72B0"
+col_y <- "#DD8452"
+```
+
+La visualisation graphique est un complément indispensable aux tableaux
+numériques en CANCOR. Les graphiques permettent de saisir d'un seul coup
+d'œil des structures qui nécessiteraient plusieurs lignes de commentaires.
+Ce chapitre présente les principaux types de graphiques : le graphique
+des corrélations canoniques, le graphique des scores canoniques, le
+biplot, le cercle des corrélations et la heatmap des coefficients de
+structure.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Les graphiques de ce chapitre se retrouvent à deux endroits. L'onglet
+**📈 Analyse → 🖼️ Graphiques** affiche le **biplot**, le **graphique des
+scores canoniques** $Xc_k$ vs $Yc_k$ et le **cercle des corrélations**,
+avec sélection libre des dimensions sur les axes horizontal et vertical
+(impossible de choisir deux fois la même dimension). La **heatmap des
+coefficients de structure**, elle, se trouve dans l'onglet **🏗️ Structure
+canonique**. Chaque panneau graphique dispose d'un bouton ℹ️ qui rappelle
+comment le lire.
+:::
+
+## Graphique des corrélations canoniques
+
+### Description
+
+Le premier graphique à produire est une représentation visuelle des
+corrélations canoniques $Rc_k$ et de leurs carrés $Rc_k^2$. Il permet
+de voir rapidement combien de dimensions sont importantes et quelle est
+leur taille d'effet.
+
+```{r fig-rc-bars}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Corrélations canoniques et racines latentes — PASEC Haïti. Les dimensions significatives sont en couleurs vives."
+#| fig-height: 4.5
+
+# Tests pour identifier les dimensions significatives
+res_w <- p.asym(Rc, N, ncol(X_mat), ncol(Y_mat), tstat="Wilks")
+sig   <- res_w$p.value < 0.05
+
+df_rc <- data.frame(
+  Dim  = rep(paste0("Rc", 1:s), 2),
+  Type = rep(c("Rc (corrélation canonique)",
+               "Rc² (racine latente)"), each=s),
+  Val  = c(Rc, Rc^2),
+  Sig  = rep(sig, 2))
+
+df_rc$Dim <- factor(df_rc$Dim, levels=paste0("Rc", 1:s))
+
+ggplot(df_rc, aes(x=Dim, y=Val,
+                  fill=interaction(Type, Sig))) +
+  geom_col(position="dodge", alpha=0.85, width=0.65) +
+  geom_text(aes(label=round(Val, 3)),
+            position=position_dodge(0.65),
+            vjust=-0.5, size=3.5) +
+  scale_fill_manual(
+    values=c(
+      "Rc (corrélation canonique).TRUE"  ="#4C72B0",
+      "Rc² (racine latente).TRUE"        ="#93B7D8",
+      "Rc (corrélation canonique).FALSE" ="#C44E52",
+      "Rc² (racine latente).FALSE"       ="#E8A0A0"),
+    labels=c("Rc (sig.)", "Rc² (sig.)",
+             "Rc (non sig.)", "Rc² (non sig.)"),
+    name=NULL) +
+  scale_y_continuous(limits=c(0, 1.1)) +
+  geom_hline(yintercept=c(0.30, 0.50),
+             linetype="dashed", color="gray60",
+             alpha=0.6) +
+  annotate("text", x=s+0.5, y=0.32,
+           label="seuil 0.30", size=3, color="gray50", hjust=1) +
+  annotate("text", x=s+0.5, y=0.52,
+           label="seuil 0.50", size=3, color="gray50", hjust=1) +
+  labs(title="Corrélations canoniques et racines latentes",
+       subtitle="Bleu = dimension significative | Rouge = non significative",
+       x=NULL, y="Valeur") +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+### Interprétation
+
+Le graphique des corrélations canoniques permet de répondre rapidement
+à trois questions :
+
+1. **Combien de dimensions sont significatives ?** — Les barres en bleu
+2. **Quelle est l'importance de chaque dimension ?** — La hauteur des barres $Rc_k^2$
+3. **Y a-t-il un saut notable entre deux dimensions ?** — Un saut important
+   suggère une rupture dans la structure canonique
+
+## Graphique des scores canoniques
+
+### Description
+
+Le graphique des scores canoniques $Xc_k$ vs $Yc_k$ est le graphique
+le plus direct pour visualiser la force de la relation canonique sur
+chaque dimension. La corrélation entre les points et la droite de
+régression est exactement $Rc_k$.
+
+```{r fig-scores-uv}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Scores canoniques Xcₖ vs Ycₖ pour les trois dimensions — PASEC Haïti. La corrélation entre les deux nuages est exactement Rcₖ."
+#| fig-height: 4.5
+
+plots <- lapply(1:s, function(k) {
+  df_k   <- data.frame(Xc=Xc_scores[,k], Yc=Yc_scores[,k])
+  rc_obs <- round(cor(Xc_scores[,k], Yc_scores[,k]), 3)
+  pv     <- res_w$p.value[k]
+  sig_txt <- ifelse(pv < 0.001, "***",
+             ifelse(pv < 0.01,  "**",
+             ifelse(pv < 0.05,  "*", "ns")))
+
+  col_k <- if (sig[k]) col_x else "gray60"
+  col_d <- if (sig[k]) col_y else "gray40"
+
+  ggplot(df_k, aes(x=Xc, y=Yc)) +
+    geom_point(alpha=0.45, color=col_k, size=1.8) +
+    geom_smooth(method="lm", se=TRUE, color=col_d,
+                fill=col_d, alpha=0.15, linewidth=1) +
+    geom_hline(yintercept=0, linetype="dashed",
+               color="gray70", linewidth=0.5) +
+    geom_vline(xintercept=0, linetype="dashed",
+               color="gray70", linewidth=0.5) +
+    annotate("text", x=min(df_k$Xc)*0.85, y=max(df_k$Yc)*0.9,
+             label=sprintf("Rc%d = %s %s", k, rc_obs, sig_txt),
+             size=4, fontface="bold",
+             color=if(sig[k]) "#C44E52" else "gray40") +
+    labs(title=sprintf("Dimension %d", k),
+         x=sprintf("Xc%d (scores X)", k),
+         y=sprintf("Yc%d (scores Y)", k)) +
+    theme_minimal(base_size=10)
+})
+
+do.call(gridExtra::grid.arrange, c(plots, ncol=3,
+  top="Graphiques des scores canoniques Xcₖ vs Ycₖ"))
+```
+
+### Lecture du graphique des scores
+
+| Observation | Interprétation |
+|-------------|----------------|
+| Points **serrés** autour de la droite | $Rc_k$ élevé — relation forte |
+| Points **dispersés** | $Rc_k$ faible — relation canonique peu marquée |
+| **Pente positive** | Relation positive entre $Xc_k$ et $Yc_k$ |
+| **Pente négative** | Relation négative (possible si loadings de signes opposés) |
+| Point **très éloigné** de la droite | Individu atypique sur cette dimension |
+| **Forme en entonnoir** | Hétéroscédasticité — vérifier la normalité |
+
+### Détection des individus atypiques
+
+```{r fig-scores-outliers}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Scores canoniques Xc₁ vs Yc₁ avec identification des individus atypiques — PASEC Haïti"
+#| fig-height: 4.5
+
+df_uv1 <- data.frame(
+  i   = 1:N,
+  Xc1 = Xc_scores[, 1],
+  Yc1 = Yc_scores[, 1])
+
+# Résidus de la régression Yc1 ~ Xc1
+mod_uv <- lm(Yc1 ~ Xc1, data=df_uv1)
+df_uv1$resid <- residuals(mod_uv)
+df_uv1$atypique <- abs(df_uv1$resid) > 2.5
+
+ggplot(df_uv1, aes(x=Xc1, y=Yc1)) +
+  geom_point(aes(color=atypique, size=atypique), alpha=0.6) +
+  geom_smooth(method="lm", se=TRUE, color=col_y,
+              fill=col_y, alpha=0.15, linewidth=1) +
+  geom_text(data=df_uv1[df_uv1$atypique, ],
+            aes(label=i), vjust=-0.8, size=3,
+            color="#C44E52", fontface="bold") +
+  scale_color_manual(values=c("FALSE"=col_x, "TRUE"="#C44E52"),
+                     labels=c("Normal","Atypique (|résidu| > 2.5)"),
+                     name=NULL) +
+  scale_size_manual(values=c("FALSE"=1.5, "TRUE"=3),
+                    guide="none") +
+  annotate("text", x=min(df_uv1$Xc1)*0.85, y=max(df_uv1$Yc1)*0.9,
+           label=sprintf("Rc₁ = %.3f", Rc[1]),
+           size=4.5, fontface="bold", color="#C44E52") +
+  labs(title="Scores canoniques Xc₁ vs Yc₁ — détection des atypiques",
+       subtitle="Points rouges = individus avec résidu standardisé |e| > 2.5",
+       x="Xc₁ (scores facteurs élève/école)",
+       y="Yc₁ (scores rendement scolaire)") +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+::: {.callout-tip title="💡 Que faire des individus atypiques ?"}
+
+Les individus avec des résidus extrêmes dans le graphique des scores
+canoniques méritent une attention particulière :
+
+1. **Vérifier les données** : erreur de saisie ou valeur aberrante ?
+2. **Analyser le profil** : pourquoi cet individu dévie-t-il de la
+   relation canonique ?
+3. **Analyser avec et sans** : si leur retrait modifie substantiellement
+   les $Rc_k$, la relation est fragile
+4. **Ne pas supprimer systématiquement** : un individu atypique peut
+   révéler un sous-groupe intéressant
+
+En CANCOR, les individus avec un $Xc_k$ élevé mais un $Yc_k$ faible
+(ou vice versa) représentent des cas où la relation inter-ensembles
+ne s'applique pas — ils méritent une analyse de cas.
+:::
+
+## Le biplot canonique
+
+### Description et principe
+
+Le **biplot canonique** superpose deux représentations sur le même
+graphique :
+
+- Les **individus** (points) positionnés selon leurs scores canoniques
+  $Xc_{k_1}$ (axe horizontal) et $Xc_{k_2}$ (axe vertical)
+- Les **variables** (flèches) positionnées selon leurs coefficients de
+  structure sur les mêmes dimensions
+
+L'objectif est de voir simultanément les individus et les variables dans
+l'espace canonique, permettant d'identifier quels individus ont des profils
+extrêmes sur quelles variables.
+
+### Construction du biplot
+
+```{r fig-biplot}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Biplot canonique — Dimensions 1 et 2 (PASEC Haïti). Points gris = individus ; flèches bleues = variables X ; flèches orange = variables Y."
+#| fig-height: 6
+#| fig-width: 8
+
+# Sélection des dimensions à afficher
+d1 <- 1; d2 <- 2
+
+# Scores des individus
+df_pts <- data.frame(
+  Xc_d1 = Xc_scores[, d1],
+  Xc_d2 = Xc_scores[, d2])
+
+# Loadings pour les flèches (coefficients de structure)
+lx <- struct_x[, c(d1, d2), drop=FALSE]
+ly <- struct_y[, c(d1, d2), drop=FALSE]
+
+df_x <- data.frame(
+  V1  = lx[, 1], V2 = lx[, 2],
+  var = rownames(lx), ens = "X")
+df_y <- data.frame(
+  V1  = ly[, 1], V2 = ly[, 2],
+  var = rownames(ly), ens = "Y")
+df_arr <- rbind(df_x, df_y)
+
+# Mise à l'échelle des flèches
+sc <- 0.70 / max(abs(c(lx, ly)))
+
+ggplot() +
+  # Individus
+  geom_point(data=df_pts, aes(x=Xc_d1, y=Xc_d2),
+             alpha=0.30, size=1.8, color="gray60") +
+  # Ellipse de confiance (95%)
+  stat_ellipse(data=df_pts, aes(x=Xc_d1, y=Xc_d2),
+               level=0.95, color="gray70",
+               linetype="dashed", linewidth=0.7) +
+  # Axes
+  geom_hline(yintercept=0, color="gray80", linewidth=0.5) +
+  geom_vline(xintercept=0, color="gray80", linewidth=0.5) +
+  # Flèches des variables
+  geom_segment(data=df_arr,
+               aes(x=0, y=0, xend=V1*sc, yend=V2*sc,
+                   color=ens),
+               arrow=arrow(length=unit(0.22,"cm"),
+                           type="closed"),
+               linewidth=1.0) +
+  # Étiquettes des variables
+  geom_label(data=df_arr,
+             aes(x=V1*sc*1.12, y=V2*sc*1.12,
+                 label=var, color=ens),
+             size=3.5, fill="white",
+             label.padding=unit(0.2,"lines"),
+             label.size=0.2) +
+  scale_color_manual(
+    values=c(X=col_x, Y=col_y),
+    labels=c("Variables X","Variables Y"),
+    name=NULL) +
+  labs(title=sprintf("Biplot canonique — Dim %d × Dim %d", d1, d2),
+       subtitle=sprintf("Rc%d = %.3f | Rc%d = %.3f | Ellipse de confiance 95%%",
+                        d1, Rc[d1], d2, Rc[d2]),
+       x=sprintf("Dimension %d (Xc%d)", d1, d1),
+       y=sprintf("Dimension %d (Xc%d)", d2, d2)) +
+  coord_equal() +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+### Règles de lecture du biplot
+
+**Pour les individus (points) :**
+
+```{r}
+#| label: tbl-regles-biplot
+#| tbl-cap: "Règles de lecture du biplot — individus"
+#| echo: false
+df_regles <- data.frame(
+  Element = c(
+    "Point à l'extrémité positive d'une flèche",
+    "Point à l'extrémité négative d'une flèche",
+    "Point au centre",
+    "Point éloigné de toutes les flèches",
+    "Groupe de points distincts"),
+  Interpretation = c(
+    "Individu avec valeur élevée sur cette variable",
+    "Individu avec valeur faible sur cette variable",
+    "Individu avec valeurs moyennes — peu caractérisé",
+    "Individu atypique non décrit par les variables affichées",
+    "Possible sous-population avec profil commun"))
+kable(df_regles,
+      col.names=c("Élément observé","Interprétation"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+**Pour les variables (flèches) :**
+
+```{r}
+#| label: tbl-regles-fleches
+#| tbl-cap: "Règles de lecture du biplot — flèches (variables)"
+#| echo: false
+df_rf <- data.frame(
+  Fleche = c(
+    "Flèche longue",
+    "Flèche courte",
+    "Flèches parallèles (même sens)",
+    "Flèches opposées (180°)",
+    "Flèches perpendiculaires (90°)",
+    "Flèche X et flèche Y dans le même sens"),
+  Interpretation = c(
+    "Variable bien représentée sur ces 2 dimensions",
+    "Variable mal représentée — chercher sur d'autres dimensions",
+    "Variables fortement corrélées positivement entre elles",
+    "Variables fortement corrélées négativement",
+    "Variables non corrélées",
+    "Ces variables X et Y sont positivement liées inter-ensembles"))
+kable(df_rf,
+      col.names=c("Observation","Interprétation"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE, italic=TRUE)
+```
+
+### Biplots pour différentes paires de dimensions
+
+Quand $s \geq 3$, il est utile d'examiner plusieurs paires de dimensions :
+
+```{r fig-biplots-multiples}
+#| echo: false
+#| fig-cap: "Biplots pour les trois paires de dimensions — PASEC Haïti"
+#| fig-height: 5.5
+#| fig-width: 11
+
+plot_biplot <- function(d1, d2) {
+  df_pts <- data.frame(A=Xc_scores[,d1], B=Xc_scores[,d2])
+  lx <- struct_x[, c(d1,d2), drop=FALSE]
+  ly <- struct_y[, c(d1,d2), drop=FALSE]
+  df_arr <- rbind(
+    data.frame(V1=lx[,1], V2=lx[,2], var=rownames(lx), ens="X"),
+    data.frame(V1=ly[,1], V2=ly[,2], var=rownames(ly), ens="Y"))
+  sc <- 0.65 / max(abs(c(lx, ly)))
+
+  ggplot() +
+    geom_point(data=df_pts, aes(x=A, y=B),
+               alpha=0.25, size=1.2, color="gray60") +
+    geom_hline(yintercept=0, color="gray80") +
+    geom_vline(xintercept=0, color="gray80") +
+    geom_segment(data=df_arr,
+                 aes(x=0, y=0, xend=V1*sc, yend=V2*sc,
+                     color=ens),
+                 arrow=arrow(length=unit(0.18,"cm"),
+                             type="closed"),
+                 linewidth=0.8) +
+    geom_text(data=df_arr,
+              aes(x=V1*sc*1.15, y=V2*sc*1.15,
+                  label=var, color=ens),
+              size=2.8) +
+    scale_color_manual(
+      values=c(X=col_x, Y=col_y), guide="none") +
+    labs(title=sprintf("Dim %d × Dim %d\n(Rc%d=%.2f, Rc%d=%.2f)",
+                       d1, d2, d1, Rc[d1], d2, Rc[d2]),
+         x=sprintf("Xc%d", d1),
+         y=sprintf("Xc%d", d2)) +
+    coord_equal() +
+    theme_minimal(base_size=9)
+}
+
+p12 <- plot_biplot(1, 2)
+p13 <- plot_biplot(1, 3)
+p23 <- plot_biplot(2, 3)
+
+gridExtra::grid.arrange(p12, p13, p23, ncol=3,
+  top="Biplots canoniques — toutes les paires de dimensions")
+```
+
+::: {.callout-warning title="⚠️ Limites du biplot"}
+
+Le biplot ne montre que **2 dimensions à la fois**. Si $s \geq 3$,
+examinez toutes les paires de dimensions importantes. Un biplot pour
+les dimensions 1 et 3 peut révéler des structures non visibles dans
+le biplot 1 × 2.
+
+De plus, les flèches représentent les **coefficients de structure**
+(corrélations avec les scores canoniques de X), pas directement les
+corrélations croisées avec Y. L'interprétation des relations X–Y
+doit rester prudente.
+:::
+
+## Le cercle des corrélations
+
+### Description
+
+Le **cercle des corrélations** est un cousin proche du biplot, mais
+consacré aux seules variables. On y place chaque variable aux
+coordonnées données par ses **coefficients de structure** sur deux
+dimensions canoniques. Comme ces coefficients sont des corrélations,
+ils sont bornés entre $-1$ et $+1$ : toutes les variables tiennent donc
+à l'intérieur d'un **cercle de rayon 1**. Cette contrainte géométrique
+rend la lecture immédiate — la distance d'une variable au centre indique
+directement sa qualité de représentation sur le plan choisi.
+
+```{r fig-cercle}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Cercle des corrélations — Dimensions 1 et 2 (PASEC Haïti). Cercle plein = rayon 1 ; cercle pointillé = seuil 0.30. Flèches bleues = variables X, orange = variables Y."
+#| fig-height: 6
+#| fig-width: 6
+
+d1 <- 1; d2 <- 2
+
+df_cercle <- rbind(
+  data.frame(x=struct_x[, d1], y=struct_x[, d2],
+             var=rownames(struct_x), ens="X"),
+  data.frame(x=struct_y[, d1], y=struct_y[, d2],
+             var=rownames(struct_y), ens="Y"))
+
+th    <- seq(0, 2*pi, length.out=200)
+circ1 <- data.frame(x=cos(th),      y=sin(th))
+circ3 <- data.frame(x=0.30*cos(th), y=0.30*sin(th))
+
+ggplot() +
+  geom_path(data=circ1, aes(x, y), color="gray50", linewidth=0.7) +
+  geom_path(data=circ3, aes(x, y), color="gray75",
+            linetype="dashed", linewidth=0.5) +
+  geom_hline(yintercept=0, color="gray85") +
+  geom_vline(xintercept=0, color="gray85") +
+  geom_segment(data=df_cercle,
+               aes(x=0, y=0, xend=x, yend=y, color=ens),
+               arrow=arrow(length=unit(0.2,"cm")), linewidth=0.9) +
+  geom_text(data=df_cercle,
+            aes(x=x*1.08, y=y*1.08, label=var, color=ens),
+            size=3.6) +
+  scale_color_manual(values=c(X=col_x, Y=col_y),
+                     labels=c("Variables X","Variables Y"), name=NULL) +
+  coord_equal(xlim=c(-1.15, 1.15), ylim=c(-1.15, 1.15)) +
+  labs(title="Cercle des corrélations — Dim 1 × Dim 2",
+       subtitle="Distance au centre = qualité de représentation | angle = corrélation",
+       x=sprintf("Dimension %d", d1),
+       y=sprintf("Dimension %d", d2)) +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+### Lecture du cercle des corrélations
+
+Le cercle se lit selon trois principes, hérités de l'analyse en
+composantes principales :
+
+1. **Distance au centre** : une variable dont la flèche s'approche du
+   cercle unité est **bien représentée** par les deux dimensions
+   affichées ; une flèche courte (proche du centre, en deçà du cercle
+   pointillé $0.30$) indique une variable mal captée sur ce plan — il
+   faut la chercher sur d'autres dimensions.
+2. **Angle entre deux flèches** : il approxime la corrélation entre les
+   variables. Deux flèches quasi confondues correspondent à des variables
+   fortement corrélées positivement ; à angle droit, non corrélées ; en
+   sens opposés, corrélées négativement.
+3. **Position X vs Y** : une variable X et une variable Y pointant dans
+   la même direction sont liées positivement à travers la relation
+   canonique — c'est la lecture inter-ensembles qui intéresse la CANCOR.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+L'onglet **📈 Analyse → 🖼️ Graphiques** trace ce cercle des corrélations
+sous le biplot, sur les deux dimensions sélectionnées dans les menus du
+biplot. Le cercle de rayon 1 et le cercle-repère $0.30$ y sont dessinés
+automatiquement, et le bouton ℹ️ en rappelle les règles de lecture.
+:::
+
+## Heatmap des coefficients de structure
+
+### Description
+
+La heatmap est une représentation matricielle de tous les coefficients
+de structure simultanément. Elle permet de voir d'un seul coup d'œil
+quelles variables définissent quelles dimensions.
+
+```{r fig-heatmap-complete}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Heatmap complète des coefficients de structure — PASEC Haïti. Les cases encadrées dépassent le seuil |r| ≥ 0.30."
+#| fig-height: 6
+
+df_sx <- as.data.frame(struct_x) |>
+  rownames_to_column("Variable") |>
+  pivot_longer(-Variable, names_to="Dim", values_to="r") |>
+  mutate(Ensemble="X (→ Xcₖ)")
+
+df_sy <- as.data.frame(struct_y) |>
+  rownames_to_column("Variable") |>
+  pivot_longer(-Variable, names_to="Dim", values_to="r") |>
+  mutate(Ensemble="Y (→ Ycₖ)",
+         Dim=gsub("Yc","Xc", Dim))
+
+df_all <- bind_rows(df_sx, df_sy)
+df_all$Dim <- factor(df_all$Dim,
+  levels=paste0("Xc", 1:s),
+  labels=paste0("Dim ", 1:s,
+                sprintf("\n(Rc=%.2f)", Rc)))
+
+ggplot(df_all, aes(x=Dim, y=Variable, fill=r)) +
+  geom_tile(color="white", linewidth=0.8) +
+  geom_text(aes(label=sprintf("%.2f", r),
+                fontface=ifelse(abs(r)>=0.30,"bold","plain"),
+                color=abs(r)>=0.30),
+            size=3.5) +
+  scale_fill_gradient2(
+    low="#DD8452", mid="white", high="#4C72B0",
+    midpoint=0, limits=c(-1,1), name="r") +
+  scale_color_manual(
+    values=c("FALSE"="gray60","TRUE"="black"),
+    guide="none") +
+  facet_wrap(~Ensemble, scales="free_y", ncol=2) +
+  labs(title="Heatmap des coefficients de structure — PASEC Haïti",
+       subtitle="Valeurs en gras : |r| ≥ 0.30 (seuil de Comrey)",
+       x=NULL, y=NULL) +
+  theme_minimal(base_size=12) +
+  theme(strip.text=element_text(face="bold", size=12),
+        axis.text.x=element_text(size=9),
+        legend.position="right")
+```
+
+## Graphique de profil des scores
+
+### Description
+
+Le **graphique de profil** montre les scores moyens de chaque
+dimension canonique selon une variable de groupement. Il est
+particulièrement utile quand on dispose d'une variable de groupe
+(région, sexe, type d'école, etc.) non incluse dans l'analyse.
+
+```{r fig-profil}
+#| echo: true
+#| code-fold: true
+#| fig-cap: "Profil des scores canoniques Xc₁ selon le niveau de statut socioéconomique (tertiles) — PASEC Haïti"
+#| fig-height: 4.5
+
+# Créer une variable de groupe : tertiles de statut_eco
+df_profil <- data.frame(
+  Xc1 = Xc_scores[, 1],
+  Yc1 = Yc_scores[, 1],
+  SES = cut(statut_eco,
+            breaks=quantile(statut_eco, c(0, 1/3, 2/3, 1)),
+            labels=c("Faible","Moyen","Élevé"),
+            include.lowest=TRUE))
+
+# Statistiques par groupe
+df_grp <- df_profil |>
+  group_by(SES) |>
+  summarise(
+    mXc1  = mean(Xc1),
+    sdXc1 = sd(Xc1),
+    mYc1  = mean(Yc1),
+    sdYc1 = sd(Yc1),
+    n     = n(),
+    .groups="drop") |>
+  mutate(
+    seXc1 = sdXc1 / sqrt(n),
+    seYc1 = sdYc1 / sqrt(n))
+
+df_long <- data.frame(
+  SES    = rep(df_grp$SES, 2),
+  Score  = rep(c("Xc₁ (facteurs élève/école)",
+                 "Yc₁ (rendement scolaire)"), each=nrow(df_grp)),
+  Moyenne= c(df_grp$mXc1, df_grp$mYc1))
+
+ggplot(df_long, aes(x=SES, y=Moyenne,
+                    color=Score, group=Score)) +
+  geom_hline(yintercept=0, linetype="dashed",
+             color="gray70") +
+  geom_line(linewidth=1.2) +
+  geom_point(size=4) +
+  scale_color_manual(
+    values=c("Xc₁ (facteurs élève/école)"=col_x,
+             "Yc₁ (rendement scolaire)"=col_y),
+    name=NULL) +
+  labs(title="Profil des scores canoniques selon le statut socioéconomique",
+       subtitle="Tertiles de statut_eco | Scores standardisés (moyenne=0)",
+       x="Niveau de statut socioéconomique",
+       y="Score canonique moyen") +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+::: {.callout-tip title="💡 Utilité du graphique de profil"}
+
+Le graphique de profil permet de vérifier que les scores canoniques
+varient comme attendu selon une variable de validation externe.
+
+Dans notre exemple, on s'attend à ce que les élèves à statut
+socioéconomique élevé aient des scores $Xc_1$ ET $Yc_1$ plus élevés.
+Si le profil confirme cette attente, cela renforce la validité de
+l'interprétation de la première dimension canonique.
+:::
+
+## Résumé du chapitre
+
+Ce chapitre a présenté quatre types de graphiques pour la CANCOR :
+
+1. **Graphique des corrélations canoniques** : barres $Rc_k$ et $Rc_k^2$,
+   identification visuelle des dimensions significatives
+
+2. **Graphique des scores canoniques** $Xc_k$ vs $Yc_k$ :
+   - Visualisation directe de la force de chaque relation canonique
+   - Détection des individus atypiques (résidus > 2.5)
+   - La pente et la dispersion reflètent $Rc_k$
+
+3. **Biplot canonique** :
+   - Superposition individus (points) et variables (flèches)
+   - Lecture des relations via angles entre flèches
+   - À examiner pour toutes les paires de dimensions significatives
+   - Limité à 2 dimensions à la fois
+
+4. **Cercle des corrélations** :
+   - Variables placées selon leurs coefficients de structure, dans un
+     cercle de rayon 1
+   - Distance au centre = qualité de représentation sur le plan
+   - Angles entre flèches ≈ corrélations entre variables
+
+5. **Heatmap des coefficients de structure** :
+   - Vue globale de toute la structure canonique
+   - Identification rapide des variables définissant chaque dimension
+   - Cases en gras pour $|r| \geq 0.30$
+
+6. **Graphique de profil** : validation externe par une variable de
+   groupement non incluse dans l'analyse
+
+## Références du chapitre
+
+Gabriel, K.R. (1971). The biplot graphic display of matrices with
+application to principal component analysis. *Biometrika*, 58(3),
+453–467.
+
+Gower, J.C., & Hand, D.J. (1996). *Biplots*. Chapman & Hall.
+
+Tabachnick, B.G., & Fidell, L.S. (2019). *Using multivariate
+statistics* (7e éd.). Pearson.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.

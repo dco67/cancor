@@ -1,0 +1,674 @@
+# Fondements mathématiques {#sec-fondements}
+
+```{r setup-ch2}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+```
+
+Ce chapitre présente les fondements mathématiques de la CANCOR. Il est
+destiné aux lecteurs souhaitant comprendre les mécanismes sous-jacents
+à la méthode. Les lecteurs plus pragmatiques peuvent passer directement
+au @sec-cas-particuliers, en revenant ici au besoin.
+
+## La structure matricielle des données
+
+### Notation
+
+Supposons que nous disposons de $N$ individus sur lesquels nous avons
+mesuré :
+
+- $p$ variables dans l'**ensemble X** : $X_1, X_2, \ldots, X_p$
+- $q$ variables dans l'**ensemble Y** : $Y_1, Y_2, \ldots, Y_q$
+
+Nous notons :
+
+- $\mathbf{X}$ : matrice $N \times p$ des variables X
+- $\mathbf{Y}$ : matrice $N \times q$ des variables Y
+- $\mathbf{x}_i$ : vecteur $p \times 1$ des observations de l'individu $i$
+- $\mathbf{y}_i$ : vecteur $q \times 1$ des observations de l'individu $i$
+
+### La matrice de variance-covariance partitionnée
+
+La matrice de variance-covariance **totale** de l'ensemble des $p + q$
+variables se partitionne naturellement en quatre blocs :
+
+$$\boldsymbol{\Sigma} = \begin{pmatrix} \boldsymbol{\Sigma}_{xx} & \boldsymbol{\Sigma}_{xy} \\ \boldsymbol{\Sigma}_{yx} & \boldsymbol{\Sigma}_{yy} \end{pmatrix}$$
+
+où :
+
+- $\boldsymbol{\Sigma}_{xx}$ ($p \times p$) : variances et covariances entre les variables X
+- $\boldsymbol{\Sigma}_{yy}$ ($q \times q$) : variances et covariances entre les variables Y
+- $\boldsymbol{\Sigma}_{xy}$ ($p \times q$) : covariances entre les variables X et Y
+- $\boldsymbol{\Sigma}_{yx} = \boldsymbol{\Sigma}_{xy}'$ ($q \times p$)
+
+En pratique, on travaille souvent avec la **matrice de corrélation**
+(variables standardisées) :
+
+$$\mathbf{R} = \begin{pmatrix} \mathbf{R}_{xx} & \mathbf{R}_{xy} \\ \mathbf{R}_{yx} & \mathbf{R}_{yy} \end{pmatrix}$$
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📋 Données** affiche les trois matrices $\mathbf{R}_{xx}$,
+$\mathbf{R}_{yy}$ et $\mathbf{R}_{xy}$ sous forme de heatmaps colorées.
+La matrice $\mathbf{R}_{xy}$ est particulièrement importante — elle
+contient toute l'information sur les associations inter-ensembles que
+la CANCOR cherche à résumer.
+:::
+
+### Exemple numérique (p=2, q=2)
+
+Pour illustrer, considérons un exemple simple avec $p = 2$ variables X
+(aptitude verbale $X_1$ et aptitude numérique $X_2$) et $q = 2$ variables Y
+(note en français $Y_1$ et note en mathématiques $Y_2$) :
+
+$$\mathbf{R} = \begin{pmatrix}
+  1.00 & 0.60 & 0.70 & 0.35 \\
+  0.60 & 1.00 & 0.40 & 0.75 \\
+  0.70 & 0.40 & 1.00 & 0.55 \\
+  0.35 & 0.75 & 0.55 & 1.00
+\end{pmatrix}$$
+
+Ce qui donne :
+
+$$\mathbf{R}_{xx} = \begin{pmatrix} 1.00 & 0.60 \\ 0.60 & 1.00 \end{pmatrix}, \quad
+\mathbf{R}_{yy} = \begin{pmatrix} 1.00 & 0.55 \\ 0.55 & 1.00 \end{pmatrix}, \quad
+\mathbf{R}_{xy} = \begin{pmatrix} 0.70 & 0.35 \\ 0.40 & 0.75 \end{pmatrix}$$
+
+```{r exemple-matrices}
+#| echo: true
+#| code-fold: true
+# Définition des matrices de corrélation
+Rxx <- matrix(c(1.00, 0.60,
+                0.60, 1.00), nrow=2,
+              dimnames=list(c("X1","X2"), c("X1","X2")))
+
+Ryy <- matrix(c(1.00, 0.55,
+                0.55, 1.00), nrow=2,
+              dimnames=list(c("Y1","Y2"), c("Y1","Y2")))
+
+Rxy <- matrix(c(0.70, 0.35,
+                0.40, 0.75), nrow=2,
+              dimnames=list(c("X1","X2"), c("Y1","Y2")))
+
+# Afficher
+cat("Rxx :\n"); print(Rxx)
+cat("\nRyy :\n"); print(Ryy)
+cat("\nRxy :\n"); print(Rxy)
+```
+
+**Lecture de Rxy :** L'aptitude verbale ($X_1$) est fortement corrélée
+avec les notes en français ($Y_1$, $r = 0.70$) mais moins avec les maths
+($Y_2$, $r = 0.35$). Inversement, l'aptitude numérique ($X_2$) est
+fortement corrélée avec les maths ($Y_2$, $r = 0.75$) mais moins avec
+le français ($Y_1$, $r = 0.40$). Cette structure suggère l'existence de
+**deux dimensions canoniques distinctes**.
+
+::: {.callout-tip title="💡 Propriété importante de Rc₁"}
+
+La **première corrélation canonique** $Rc_1$ est toujours **supérieure
+ou égale** à la plus grande corrélation observée dans $\mathbf{R}_{xy}$.
+
+Dans notre exemple, la plus grande corrélation dans $\mathbf{R}_{xy}$
+est $r(X_2, Y_2) = 0.75$. On s'attend donc à ce que $Rc_1 > 0.75$.
+
+C'est logique : la CANCOR trouve la *meilleure* combinaison linéaire
+possible de X et de Y — elle ne peut donc pas faire moins bien qu'une
+simple corrélation entre deux variables individuelles.
+:::
+
+## Le problème d'optimisation
+
+### Formulation
+
+L'objectif de la CANCOR est de trouver des vecteurs $\mathbf{a}$ et
+$\mathbf{b}$ tels que la corrélation entre $U = \mathbf{a}'\mathbf{X}$
+et $V = \mathbf{b}'\mathbf{Y}$ soit maximale.
+
+La corrélation entre $U$ et $V$ s'écrit :
+
+$$r(U, V) = \frac{\text{Cov}(U, V)}{\sqrt{\text{Var}(U) \cdot \text{Var}(V)}} = \frac{\mathbf{a}'\boldsymbol{\Sigma}_{xy}\mathbf{b}}{\sqrt{(\mathbf{a}'\boldsymbol{\Sigma}_{xx}\mathbf{a})(\mathbf{b}'\boldsymbol{\Sigma}_{yy}\mathbf{b})}}$$
+
+On cherche donc :
+
+$$\max_{\mathbf{a}, \mathbf{b}} \frac{\mathbf{a}'\boldsymbol{\Sigma}_{xy}\mathbf{b}}{\sqrt{(\mathbf{a}'\boldsymbol{\Sigma}_{xx}\mathbf{a})(\mathbf{b}'\boldsymbol{\Sigma}_{yy}\mathbf{b})}}$$
+
+Par convention, on impose $\mathbf{a}'\boldsymbol{\Sigma}_{xx}\mathbf{a} = 1$
+et $\mathbf{b}'\boldsymbol{\Sigma}_{yy}\mathbf{b} = 1$ pour éviter les
+solutions triviales.
+
+### Réduction au problème aux valeurs propres
+
+En utilisant les multiplicateurs de Lagrange, on peut montrer que le
+problème d'optimisation se réduit à un **problème aux valeurs propres**.
+
+Définissons la matrice :
+
+$$\mathbf{M} = \boldsymbol{\Sigma}_{xx}^{-1} \boldsymbol{\Sigma}_{xy} \boldsymbol{\Sigma}_{yy}^{-1} \boldsymbol{\Sigma}_{yx}$$
+
+Les **corrélations canoniques** $Rc_1 \geq Rc_2 \geq \cdots \geq Rc_s$
+sont les **racines carrées des valeurs propres** de $\mathbf{M}$, et les
+vecteurs de coefficients $\mathbf{a}_k$ du côté X en sont les **vecteurs
+propres** :
+
+$$\mathbf{M}\mathbf{a}_k = Rc_k^2\, \mathbf{a}_k$$
+
+Les coefficients du côté Y s'en déduisent ensuite par :
+
+$$\mathbf{b}_k = \frac{1}{Rc_k} \boldsymbol{\Sigma}_{yy}^{-1} \boldsymbol{\Sigma}_{yx} \mathbf{a}_k$$
+
+(La matrice $\mathbf{M}$ n'est pas symétrique, mais ses valeurs propres sont
+réelles et non négatives : elle est semblable à la forme symétrique
+$\boldsymbol{\Sigma}_{xx}^{-1/2}\boldsymbol{\Sigma}_{xy}\boldsymbol{\Sigma}_{yy}^{-1}\boldsymbol{\Sigma}_{yx}\boldsymbol{\Sigma}_{xx}^{-1/2}$,
+qui partage exactement les mêmes $Rc_k^2$.)
+
+::: {.callout-important title="📌 Point clé"}
+
+En pratique, on n'a pas besoin de calculer ces matrices manuellement —
+les logiciels R, Stata et SPSS effectuent ces calculs automatiquement.
+Mais comprendre que la CANCOR repose sur une **décomposition en valeurs
+propres** aide à saisir pourquoi :
+
+1. Les corrélations canoniques sont **ordonnées** de la plus forte à la
+   plus faible
+2. Les dimensions canoniques sont **orthogonales** entre elles
+3. Le nombre de dimensions est $s = \min(p, q)$
+:::
+
+### Calcul numérique (exemple p=2, q=2)
+
+Poursuivons avec notre exemple numérique :
+
+```{r calcul-numerique}
+#| echo: true
+#| code-fold: true
+
+# Matrices de corrélation
+Rxx <- matrix(c(1.00, 0.60, 0.60, 1.00), 2, 2,
+              dimnames=list(c("X1","X2"),c("X1","X2")))
+Ryy <- matrix(c(1.00, 0.55, 0.55, 1.00), 2, 2,
+              dimnames=list(c("Y1","Y2"),c("Y1","Y2")))
+Rxy <- matrix(c(0.70, 0.40, 0.35, 0.75), 2, 2,
+              dimnames=list(c("X1","X2"),c("Y1","Y2")))
+
+# Matrice M = Rxx^{-1} Rxy Ryy^{-1} Ryx
+M <- solve(Rxx) %*% Rxy %*% solve(Ryy) %*% t(Rxy)
+
+cat("Matrice M = Rxx⁻¹ Rxy Ryy⁻¹ Ryx :\n")
+print(round(M, 4))
+
+# Valeurs propres de M
+eig <- eigen(M)
+cat("\nValeurs propres de M :\n")
+print(round(eig$values, 4))
+
+cat("\nCorrélations canoniques (racines carrées) :\n")
+rc <- sqrt(pmax(eig$values, 0))
+print(round(rc, 4))
+cat(sprintf("\nRc₁ = %.4f  Rc₁² = %.4f\n", rc[1], rc[1]^2))
+cat(sprintf("Rc₂ = %.4f  Rc₂² = %.4f\n", rc[2], rc[2]^2))
+
+# Vérification avec cancor()
+cat("\nVérification avec cancor() de R :\n")
+set.seed(42)
+# Simuler des données avec cette structure de corrélation
+R_total <- rbind(cbind(Rxx, Rxy), cbind(t(Rxy), Ryy))
+dat <- mvrnorm(500, mu=rep(0,4), Sigma=R_total)
+X <- dat[,1:2]; Y <- dat[,3:4]
+res <- cancor(X, Y)
+cat(sprintf("Rc₁ = %.4f  Rc₂ = %.4f\n", res$cor[1], res$cor[2]))
+cat("(légèrement différent car basé sur N=500 observations simulées)\n")
+```
+
+## Les vecteurs et coefficients canoniques
+
+### Coefficients bruts
+
+Les **coefficients canoniques bruts** $\mathbf{a}_k$ et $\mathbf{b}_k$
+définissent les variables canoniques sur l'échelle originale des données :
+
+$$Xc_k = a_{k1}X_1 + a_{k2}X_2 + \cdots + a_{kp}X_p$$
+$$Yc_k = b_{k1}Y_1 + b_{k2}Y_2 + \cdots + b_{kq}Y_q$$
+
+(La littérature anglophone note ces variables $U_k$ et $V_k$.)
+
+Ces coefficients permettent de **calculer les scores canoniques** pour
+chaque individu, mais ils sont difficiles à interpréter directement car
+ils dépendent des unités de mesure des variables.
+
+### Coefficients standardisés
+
+Les **coefficients canoniques standardisés** sont obtenus en
+multipliant les coefficients bruts par les écarts-types des variables :
+
+$$a_{kj}^* = a_{kj} \times s_{X_j}$$
+
+où $s_{X_j}$ est l'écart-type de $Xⱼ$. Ils s'interprètent comme les
+coefficients $\beta$ de la régression multiple : ils indiquent la
+contribution **relative** de chaque variable à la fonction canonique.
+
+::: {.callout-warning title="⚠️ Mise en garde — Multicolinéarité"}
+
+Comme en régression multiple, les coefficients canoniques (bruts ou
+standardisés) sont **instables** en présence de multicolinéarité entre
+les variables du même ensemble. Deux variables très corrélées peuvent
+avoir des coefficients de signes opposés et de grandes valeurs absolues,
+alors qu'individuellement elles sont toutes deux positivement corrélées
+avec la variable canonique.
+
+C'est pourquoi Timm (2002) recommande d'interpréter la **structure
+canonique** (coefficients de structure) plutôt que les coefficients pour comprendre
+la signification substantielle des dimensions canoniques.
+:::
+
+## La structure canonique
+
+### Définition des coefficients de structure
+
+Les **coefficients de structure** (*structure coefficients* ou *loadings*
+en anglais) représentent les **corrélations** entre les variables
+originales et les variables canoniques :
+
+$$r_{X_j, Xc_k} = r(X_j, Xc_k) \quad \text{pour } j = 1, \ldots, p$$
+$$r_{Y_j, Yc_k} = r(Y_j, Yc_k) \quad \text{pour } j = 1, \ldots, q$$
+
+Ces corrélations mesurent dans quelle mesure chaque variable originale
+est **représentée** par la variable canonique correspondante.
+
+### Coefficients croisés
+
+On définit également les **coefficients croisés** (*cross-structure
+coefficients* en anglais) :
+
+$$r_{X_j, Yc_k} = r(X_j, Yc_k) = r_{X_j, Xc_k} \times Rc_k$$
+
+Ces coefficients mesurent l'association entre les variables X et les
+variables canoniques de l'ensemble Y (et vice versa). Comme le souligne
+Barcikowski & Stevens (1975), ils présentent peu d'intérêt pour
+l'interprétation directe — ils sont simplement le produit des coefficients
+de structure par la corrélation canonique. Ils interviennent toutefois
+dans le calcul des coefficients de redondance.
+
+### Avantage des coefficients de structure sur les coefficients
+
+Le tableau suivant résume les différences entre coefficients et coefficients de structure :
+
+```{r}
+#| label: tbl-tableau-coef-vs-structure
+#| tbl-cap: "Comparaison : coefficients canoniques vs coefficients de structure"
+#| echo: false
+df_comp <- data.frame(
+  Aspect = c("Nature", "Calcul", "Interprétation",
+             "Sensibilité à la multicolinéarité",
+             "Valeurs possibles", "Usage principal"),
+  Coefficients = c(
+    "Poids dans la combinaison linéaire",
+    "Vecteurs propres de M",
+    "Contribution partielle (comme β en régression)",
+    "Très sensible — peut être instable",
+    "Valeurs quelconques (peuvent être > 1 ou < -1)",
+    "Calcul des scores canoniques"),
+  Structure = c(
+    "Corrélation entre variable et variable canonique",
+    "r(Xⱼ, Xcₖ) = corrélation simple",
+    "Contribution totale (plus facile à interpréter)",
+    "Peu sensible — plus stable",
+    "Entre -1 et 1",
+    "Interprétation substantielle des dimensions"))
+kable(df_comp,
+      col.names=c("Aspect",
+                  "Coefficients canoniques (aₖ, bₖ)",
+                  "Coefficients de structure r(Xⱼ, Xcₖ)"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Cette distinction n'est pas qu'affaire de tableau : vous pouvez l'observer.
+L'onglet **📈 Analyse → 📐 Fonctions canoniques** affiche les coefficients
+(les poids $a_k, b_k$), tandis que **📈 Analyse → 🏗️ Structure canonique**
+affiche les coefficients de structure. Chargez un jeu où deux variables d'un
+même ensemble sont fortement corrélées, puis comparez : les coefficients
+peuvent changer de signe et gonfler, alors que les coefficients de structure
+restent stables et interprétables — exactement la mise en garde de Timm.
+:::
+
+## Les scores canoniques
+
+### Définition
+
+Pour chaque individu $i$, les **scores canoniques** sont les valeurs
+numériques de ses variables canoniques :
+
+$$xc_{ik} = \mathbf{a}_k'\mathbf{x}_i = a_{k1}x_{i1} + a_{k2}x_{i2} + \cdots + a_{kp}x_{ip}$$
+$$yc_{ik} = \mathbf{b}_k'\mathbf{y}_i = b_{k1}y_{i1} + b_{k2}y_{i2} + \cdots + b_{kq}y_{iq}$$
+
+(La littérature anglophone note ces scores $u_{ik}$ et $v_{ik}$.)
+
+### Propriétés
+
+Les scores canoniques vérifient les propriétés suivantes :
+
+1. **Standardisation** : $\overline{xc}_k = 0$, $\text{Var}(xc_k) = 1$
+2. **Orthogonalité** : $r(xc_k, xc_l) = 0$ pour $k \neq l$ (idem pour $yc$)
+3. **Corrélation canonique** : $r(xc_k, yc_k) = Rc_k$
+4. **Non-corrélation croisée** : $r(xc_k, yc_l) = 0$ pour $k \neq l$
+
+Ces propriétés font des scores canoniques un outil précieux pour :
+
+- Identifier des individus atypiques sur chaque dimension canonique
+- Regrouper les individus selon leur profil canonique
+- Créer des indices composites résumant chaque ensemble de variables
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📈 Analyse → 🖼️ Graphiques** affiche les scores canoniques
+$Xc_k$ vs $Yc_k$ pour chaque dimension. La corrélation entre les points
+et la droite de régression est exactement $Rc_k$. Vous pouvez sélectionner
+la dimension à afficher dans le menu déroulant.
+:::
+
+## Coefficients d'adéquacité et de redondance
+
+### Coefficient d'adéquacité
+
+Le **coefficient d'adéquacité** (*adequacy coefficient* ou *variance
+extracted* en anglais) mesure la proportion de variance de l'ensemble
+expliquée par la $k$-ème variable canonique. C'est la **moyenne des
+carrés des coefficients de structure** :
+
+$$Ad_k(\mathbf{X}) = \frac{1}{p} \sum_{j=1}^{p} r^2(X_j, Xc_k)$$
+
+$$Ad_k(\mathbf{Y}) = \frac{1}{q} \sum_{j=1}^{q} r^2(Y_j, Yc_k)$$
+
+### Coefficient de redondance
+
+Le **coefficient de redondance** (*redundancy coefficient* en anglais),
+proposé par Stewart & Love (1968), mesure la proportion de variance
+d'un ensemble expliquée par les variables canoniques de **l'autre**
+ensemble. C'est le produit du coefficient d'adéquacité et du carré
+de la corrélation canonique :
+
+$$Rd_k(\mathbf{Y}|\mathbf{X}) = Ad_k(\mathbf{Y}) \times Rc_k^2$$
+
+L'**indice de Stewart-Love** agrège les coefficients de redondance sur
+toutes les dimensions canoniques significatives :
+
+$$SL(\mathbf{Y}|\mathbf{X}) = \sum_{k=1}^{s} Rd_k(\mathbf{Y}|\mathbf{X}) = \sum_{k=1}^{s} Ad_k(\mathbf{Y}) \times Rc_k^2$$
+
+::: {.callout-important title="📌 Le piège classique de la CANCOR"}
+
+$$Rc_k^2 \neq Rd_k(\mathbf{Y}|\mathbf{X})$$
+
+C'est l'erreur d'interprétation la plus fréquente en CANCOR !
+
+**Exemple :** Supposons $Rc_1 = 0.90$ et $Ad_1(\mathbf{Y}) = 0.30$.
+
+- $Rc_1^2 = 0.81$ : variance partagée entre $Xc_1$ et $Yc_1$ → 81%
+- $Rd_1(\mathbf{Y}|\mathbf{X}) = 0.30 \times 0.81 = 0.243$ : variance de **Y** expliquée par **X** → seulement 24% !
+
+La forte corrélation canonique indique que les combinaisons optimales
+de X et Y sont fortement reliées. Mais si $Xc_1$ ne représente que 30%
+de la variance totale de Y ($Ad_1 = 0.30$), alors seulement 30% × 81% = 24%
+de la variance totale de Y est vraiment expliquée par X.
+
+**Toujours calculer et rapporter les coefficients de redondance !**
+:::
+
+::: {.callout-note title="🖥️ Dans l'application"}
+L'onglet **📈 Analyse → 📊 Redondance** calcule et affiche pour vous les
+coefficients d'adéquacité $Ad_k$, les coefficients de redondance $Rd_k$ et
+l'indice de Stewart-Love $SL$ — et le bouton ℹ️ y rappelle le piège. Pour le
+voir en action, chargez un jeu où $Rc_1$ est élevé : comparez la case $Rc_1^2$
+(souvent impressionnante) à la case $Rd_1(\mathbf{Y}|\mathbf{X})$ (souvent bien
+plus modeste). L'écart entre les deux, c'est tout le message de ce chapitre.
+:::
+
+### Calcul numérique
+
+```{r calcul-redondance-fond}
+#| echo: true
+#| code-fold: true
+
+set.seed(42)
+R_total <- rbind(cbind(Rxx, Rxy), cbind(t(Rxy), Ryy))
+dat <- mvrnorm(200, mu=rep(0,4), Sigma=R_total)
+X <- dat[,1:2]; Y <- dat[,3:4]
+colnames(X) <- c("X1","X2"); colnames(Y) <- c("Y1","Y2")
+
+# CANCOR
+res <- cancor(X, Y)
+Rc  <- res$cor; s <- length(Rc)
+
+# Scores canoniques
+Xc_std <- scale(X); Yc_std <- scale(Y)
+Xc_scores <- Xc_std %*% res$xcoef
+Yc_scores <- Yc_std %*% res$ycoef
+colnames(Xc_scores) <- paste0("Xc",1:s)
+colnames(Yc_scores) <- paste0("Yc",1:s)
+
+# Coefficients de structure
+struct_x <- cor(Xc_std, Xc_scores)
+struct_y <- cor(Yc_std, Yc_scores)
+
+# Coefficients d'adéquacité (moyenne des carrés des coef. de structure)
+ad_x <- colMeans(struct_x^2)
+ad_y <- colMeans(struct_y^2)
+
+# Coefficients de redondance
+rd_x <- ad_x * Rc^2
+rd_y <- ad_y * Rc^2
+
+cat("Corrélations canoniques :\n")
+cat(sprintf("  Rc₁ = %.4f  Rc₁² = %.4f\n", Rc[1], Rc[1]^2))
+cat(sprintf("  Rc₂ = %.4f  Rc₂² = %.4f\n", Rc[2], Rc[2]^2))
+
+cat("\nCoefficients d'adéquacité :\n")
+cat(sprintf("  Ad₁(X) = %.4f  Ad₁(Y) = %.4f\n", ad_x[1], ad_y[1]))
+cat(sprintf("  Ad₂(X) = %.4f  Ad₂(Y) = %.4f\n", ad_x[2], ad_y[2]))
+
+cat("\nCoefficients de redondance :\n")
+cat(sprintf("  Rd₁(Y|X) = Ad₁(Y) × Rc₁² = %.4f × %.4f = %.4f\n",
+            ad_y[1], Rc[1]^2, rd_y[1]))
+cat(sprintf("  Rd₂(Y|X) = Ad₂(Y) × Rc₂² = %.4f × %.4f = %.4f\n",
+            ad_y[2], Rc[2]^2, rd_y[2]))
+
+cat(sprintf("\nIndice de Stewart-Love SL(Y|X) = %.4f + %.4f = %.4f\n",
+            rd_y[1], rd_y[2], sum(rd_y)))
+cat(sprintf("Interprétation : %.1f%% de la variance de Y\n",
+            sum(rd_y)*100))
+cat("est expliquée par l'ensemble X.\n")
+```
+
+## Les tests de signification
+
+### Le critère de Wilks Lambda
+
+Le **critère de Wilks Lambda** ($\Lambda$) est le test le plus utilisé
+pour évaluer la signification des corrélations canoniques. Il teste
+l'hypothèse nulle que toutes les corrélations canoniques restantes
+sont nulles.
+
+Pour tester $H_0 : Rc_{k+1} = Rc_{k+2} = \cdots = Rc_s = 0$, on utilise :
+
+$$\Lambda_k = \prod_{j=k+1}^{s} (1 - Rc_j^2)$$
+
+La statistique de test est l'approximation de Rao :
+
+$$F_k \approx \frac{1 - \Lambda_k^{1/t}}{\Lambda_k^{1/t}} \times \frac{df_2}{df_1}$$
+
+où $t$, $df_1$ et $df_2$ sont des fonctions de $N$, $p$, $q$ et $k$.
+
+Cette approximation $F$ suit approximativement une distribution $F$
+avec $df_1$ et $df_2$ degrés de liberté sous $H_0$.
+
+### Les quatre critères multivariés
+
+En plus de Wilks $\Lambda$, trois autres critères sont couramment utilisés :
+
+```{r}
+#| label: tbl-tableau-criteres
+#| tbl-cap: "Les quatre critères multivariés de la CANCOR"
+#| echo: false
+df_crit <- data.frame(
+  Critere = c("Wilks Lambda (Λ)", "Pillai-Bartlett (V)",
+              "Hotelling-Lawley (T)", "Roy (θ)"),
+  Formule = c(
+    "Λ = ∏(1 − Rc²ₖ)",
+    "V = ΣRc²ₖ",
+    "T = ΣRc²ₖ/(1−Rc²ₖ)",
+    "θ = Rc²₁"),
+  Sensibilite = c(
+    "Toutes les dimensions",
+    "Toutes les dimensions",
+    "Toutes les dimensions",
+    "Dimension 1 seulement"),
+  Robustesse = c(
+    "Bonne — le plus utilisé",
+    "Très bonne — recommandé si violations",
+    "Bonne avec grand N",
+    "Borne supérieure de la p-value"),
+  Approx = c("F (Rao)", "F", "F", "F"))
+kable(df_crit,
+      col.names=c("Critère","Formule","Sensibilité","Robustesse","Approximation"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+::: {.callout-tip title="💡 Quel critère utiliser ?"}
+
+En pratique :
+
+- Si tous les critères concordent → conclusion robuste
+- En cas de discordance → **Pillai-Bartlett** est le plus robuste aux
+  violations des hypothèses (surtout avec des petits échantillons ou
+  des matrices hétérogènes)
+- **Roy** donne une borne supérieure de la p-value — si Roy n'est pas
+  significatif, aucun des autres ne le sera
+- Avec $N < 50$ : préférez le **test de permutation** (onglet 🎲 de l'application)
+:::
+
+### Le test de permutation
+
+Le **test de permutation** est une alternative non paramétrique aux
+tests asymptotiques. Il ne suppose aucune distribution particulière
+des données et est donc particulièrement adapté aux petits échantillons
+ou aux données non normales.
+
+**Principe :** On permute aléatoirement les lignes de **Y** (sans toucher
+à **X**), ce qui détruit toute relation inter-ensembles. On recalcule
+Wilks $\Lambda$ sur chaque permutation, construisant ainsi la
+**distribution nulle empirique** de $\Lambda$ sous $H_0$.
+
+La p-value est simplement la proportion de permutations pour lesquelles
+$\Lambda \leq \Lambda_{obs}$ :
+
+$$p\text{-value} = \frac{\#\{\Lambda_{perm} \leq \Lambda_{obs}\}}{B}$$
+
+où $B$ est le nombre de permutations (généralement 9999 ou plus).
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📈 Analyse → 🎲 Permutation** permet de réaliser ce test.
+Un histogramme de la distribution nulle empirique s'affiche, avec la
+valeur observée de Wilks $\Lambda$ indiquée par une ligne rouge verticale.
+Une ligne rouge à gauche de la distribution indique un résultat significatif.
+:::
+
+## Résumé des formules clés
+
+```{r}
+#| label: tbl-resume-formules
+#| tbl-cap: "Résumé des formules clés de la CANCOR avec correspondances terminologiques"
+#| echo: false
+df_formules <- data.frame(
+  Quantite = c(
+    "Nombre de dimensions",
+    "Variables canoniques",
+    "Corrélations canoniques (racines latentes)",
+    "Coefficients canoniques standardisés X",
+    "Coefficients de structure X",
+    "Coefficients de structure Y",
+    "Coefficients croisés X→Yc",
+    "Coefficient d'adéquacité X",
+    "Coefficient de redondance Y|X",
+    "Indice de Stewart-Love",
+    "Wilks Lambda"),
+  Notation_FR = c(
+    "s = min(p, q)",
+    "Xcₖ = a'_k X, Ycₖ = b'_k Y",
+    "Rcₖ = √λₖ",
+    "a*ₖⱼ = aₖⱼ × sXⱼ",
+    "r(Xⱼ, Xcₖ)",
+    "r(Yⱼ, Ycₖ)",
+    "r(Xⱼ, Ycₖ) = r(Xⱼ, Xcₖ) × Rcₖ",
+    "Adₖ(X) = (1/p) Σ r²(Xⱼ, Xcₖ)",
+    "Rdₖ(Y|X) = Adₖ(Y) × Rcₖ²",
+    "SL(Y|X) = Σ Rdₖ(Y|X)",
+    "Λ_k = ∏(1 − Rc²_j) pour j=k+1 à s"),
+  Notation_EN = c(
+    "s = min(p, q)",
+    "Uₖ = a'_k X, Vₖ = b'_k Y",
+    "rcₖ = √λₖ",
+    "a*ₖⱼ (standardized weight)",
+    "r(Xⱼ, Uₖ) — structure coefficient / loading",
+    "r(Yⱼ, Vₖ) — structure coefficient / loading",
+    "r(Xⱼ, Vₖ) — cross-structure coefficient",
+    "VEₖ(X) — adequacy coef. / variance extracted",
+    "Rdₖ(Y|X) — redundancy coefficient",
+    "SL(Y|X) — Stewart-Love redundancy index",
+    "Wilks Lambda"))
+kable(df_formules,
+      col.names=c("Quantité","Notation française","Équivalent anglophone"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=10) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(2, monospace=TRUE) |>
+  column_spec(3, italic=TRUE, color="gray")
+```
+
+## Résumé du chapitre
+
+Ce chapitre a couvert les fondements mathématiques de la CANCOR :
+
+1. **Structure matricielle** : partitionnement de la matrice de
+   corrélation en $\mathbf{R}_{xx}$, $\mathbf{R}_{yy}$, $\mathbf{R}_{xy}$
+
+2. **Problème d'optimisation** : maximisation de $r(U, V)$, réduit
+   à un problème aux valeurs propres de $\mathbf{M} = \mathbf{R}_{xx}^{-1}\mathbf{R}_{xy}\mathbf{R}_{yy}^{-1}\mathbf{R}_{yx}$
+
+3. **Coefficients et coefficients de structure** : les coefficients définissent $U$ et $V$;
+   les coefficients de structure mesurent les corrélations avec les variables originales
+
+4. **Scores canoniques** : valeurs numériques de $Xc_k$ et $Yc_k$ pour
+   chaque individu — orthogonaux et standardisés
+
+5. **Redondance** : $Rd_k(\mathbf{Y}|\mathbf{X}) = Ad_k(\mathbf{Y}) \times Rc_k^2$
+   — mesure la vraie utilité pratique de la relation canonique
+
+6. **Tests** : Wilks $\Lambda$, Pillai, Hotelling, Roy et test de
+   permutation — quatre façons de tester la signification des $Rc_k$
+
+## Références du chapitre
+
+Anderson, T.W. (2003). *An introduction to multivariate statistical
+analysis* (3e éd.). Wiley.
+
+Hotelling, H. (1936). Relations between two sets of variates.
+*Biometrika*, 28(3/4), 321–377.
+
+Stewart, D., & Love, W. (1968). A general canonical correlation index.
+*Psychological Bulletin*, 70(3), 160–163.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.

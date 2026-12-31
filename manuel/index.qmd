@@ -1,0 +1,145 @@
+# Préface {.unnumbered}
+
+```{r setup}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(MASS)
+library(CCP)
+```
+
+## À propos de ce manuel
+
+Ce manuel accompagne l'application interactive **CANCOR** disponible à l'adresse
+[shiny.dcstats.org/cancor](https://shiny.dcstats.org/cancor). Il est conçu pour les
+étudiant(e)s de maîtrise et de doctorat en sciences sociales, éducation,
+santé publique et disciplines connexes qui souhaitent maîtriser l'analyse
+canonique des corrélations (CANCOR) dans toute sa généralité.
+
+::: {.callout-note title="🖥️ Application interactive"}
+
+Ce manuel est étroitement lié à l'application Shiny 
+[cancor](https://shiny.dcstats.org/cancor). Tout au long du texte, des encadrés
+indiquent les sections de l'application correspondant aux concepts présentés.
+Nous vous recommandons fortement d'utiliser l'application en parallèle avec
+la lecture de ce manuel.
+:::
+
+## Objectifs pédagogiques
+
+À la fin de ce manuel, vous serez en mesure de :
+
+1. **Comprendre** les fondements mathématiques de la CANCOR et ses liens
+   avec les méthodes statistiques classiques (corrélation de Pearson,
+   régression multiple, analyse discriminante, MANOVA).
+
+2. **Identifier** le cas particulier de la CANCOR applicable à votre
+   problème de recherche selon la nature et le nombre de vos variables.
+
+3. **Interpréter** correctement les corrélations canoniques, les fonctions
+   canoniques, la structure canonique et les indices de redondance.
+
+4. **Appliquer** la CANCOR avec les logiciels R, Stata et SPSS à partir
+   de données réelles.
+
+5. **Communiquer** les résultats de manière rigoureuse et accessible dans
+   un rapport de recherche.
+
+6. **Éviter** les pièges classiques, notamment la confusion entre
+   corrélation canonique élevée et redondance élevée.
+
+## Organisation du manuel
+
+Le manuel est organisé en douze chapitres et une annexe :
+
+| Chapitre | Contenu | Prérequis |
+|----------|---------|-----------|
+| 1 | Introduction et contexte | Aucun |
+| 2 | Fondements mathématiques | Algèbre linéaire de base |
+| 3 | Cas particuliers | Chapitres 1-2 |
+| 4 | Données et matrices de corrélation | Chapitres 1-2 |
+| 5 | Corrélations canoniques et tests | Chapitres 1-4 |
+| 6 | Fonctions canoniques | Chapitre 5 |
+| 7 | Structure canonique | Chapitre 6 |
+| 8 | Indices de redondance | Chapitres 6-7 |
+| 9 | Graphiques et visualisation | Chapitres 6-8 |
+| 10 | Exemples réels commentés | Chapitres 5-9 |
+| 11 | Syntaxe R, Stata et SPSS | Chapitres 5-9 |
+| 12 | Rapport et communication | Tous |
+| Annexe A | Exercices et solutionnaire | Par chapitre |
+
+## Conventions typographiques
+
+Tout au long du manuel, les conventions suivantes sont utilisées :
+
+- Les **vecteurs** et **matrices** sont en caractères gras : **a**, **R**, **X**
+- Les *scalaires* sont en italique : *r*, *rc*, *N*
+- Les `noms de variables` et le `code R` sont en police monospace
+- Les formules importantes sont numérotées et encadrées
+
+::: {.callout-tip title="💡 Conseil de lecture"}
+
+Si vous débutez avec la CANCOR, nous vous recommandons de lire les
+chapitres dans l'ordre. Si vous avez déjà une certaine familiarité
+avec la méthode, vous pouvez consulter directement les chapitres
+qui vous intéressent — chaque chapitre est relativement autonome
+avec des renvois aux sections pertinentes.
+:::
+
+## Notes
+
+Ce manuel s'inscrit dans une série de ressources
+statistiques francophones disponibles sur [dcstats.org](https://dcstats.org).
+
+Les données utilisées dans les exemples haïtiens sont synthétiques mais
+réalistes, générées à partir des paramètres publiés dans les rapports
+officiels PASEC (2019) et EMMUS-VI (2018).
+
+## Logiciels utilisés
+
+Ce manuel utilise principalement **R** pour les exemples de code, avec
+des équivalents en **Stata**. Les versions utilisées sont :
+
+```{r versions}
+#| echo: false
+cat(sprintf("R version : %s\n", R.version$version.string))
+cat(sprintf("Date       : %s\n", format(Sys.Date(), "%d %B %Y")))
+```
+
+Les packages R principaux utilisés sont :
+
+```{r}
+#| label: tbl-packages
+#| tbl-cap: "Packages R utilisés dans ce manuel"
+#| echo: false
+pkgs <- c("CCA", "CCP", "heplots", "MASS", "ggplot2",
+          "tidyr", "dplyr", "knitr", "kableExtra")
+df_pkgs <- data.frame(
+  Package = pkgs,
+  Version = sapply(pkgs, function(p)
+    tryCatch(as.character(packageVersion(p)),
+             error=function(e) "N/A")),
+  Usage = c(
+    "Analyse canonique complète",
+    "Tests de signification",
+    "Données Rohwer",
+    "Analyse discriminante",
+    "Graphiques",
+    "Manipulation de données",
+    "Manipulation de données",
+    "Tableaux",
+    "Mise en forme des tableaux"))
+kable(df_pkgs,
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                full_width=FALSE)
+```
+
+---
+
+*Daniel Coulombe, Ph.D.*  
+*Professeur retraité, Université d'Ottawa*  
+*Professeur affilié, ISTEAH*  
+*[dcstats.org](https://dcstats.org)*

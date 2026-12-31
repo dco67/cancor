@@ -1,0 +1,758 @@
+# Exemples réels commentés {#sec-exemples-reels}
+
+```{r setup-ch10}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+library(heplots)
+library(reshape2)
+library(gridExtra)
+library(moments)
+
+# Fonction utilitaire — analyse CANCOR complète
+analyse_cancor <- function(X, Y, titre="") {
+  res  <- cancor(X, Y)
+  Rc   <- res$cor
+  s    <- length(Rc)
+  N    <- nrow(X)
+  p    <- ncol(X); q <- ncol(Y)
+  Xc   <- scale(X, scale=FALSE) %*% res$xcoef[, 1:s]
+  Yc   <- scale(Y, scale=FALSE) %*% res$ycoef[, 1:s]
+  colnames(Xc) <- paste0("Xc", 1:s)
+  colnames(Yc) <- paste0("Yc", 1:s)
+  sx   <- cor(scale(X), Xc)
+  sy   <- cor(scale(Y), Yc)
+  colnames(sx) <- paste0("Xc", 1:s)
+  colnames(sy) <- paste0("Yc", 1:s)
+  sdX  <- apply(X, 2, sd); sdY <- apply(Y, 2, sd)
+  sdX[sdX==0] <- 1; sdY[sdY==0] <- 1
+  DX   <- if(p==1) matrix(sdX) else diag(sdX)
+  DY   <- if(q==1) matrix(sdY) else diag(sdY)
+  cx   <- DX %*% res$xcoef[, 1:s, drop=FALSE]
+  cy   <- DY %*% res$ycoef[, 1:s, drop=FALSE]
+  rownames(cx) <- colnames(X); colnames(cx) <- paste0("Xc",1:s)
+  rownames(cy) <- colnames(Y); colnames(cy) <- paste0("Yc",1:s)
+  ad_x <- colMeans(sx^2); ad_y <- colMeans(sy^2)
+  rd_x <- ad_x*Rc^2;      rd_y <- ad_y*Rc^2
+  res_w <- tryCatch(p.asym(Rc, N, p, q, tstat="Wilks"),
+                    error=function(e) NULL)
+  list(res=res, Rc=Rc, s=s, N=N, p=p, q=q,
+       Xc=Xc, Yc=Yc, sx=sx, sy=sy, cx=cx, cy=cy,
+       ad_x=ad_x, ad_y=ad_y, rd_x=rd_x, rd_y=rd_y,
+       res_w=res_w, titre=titre)
+}
+```
+
+Ce chapitre présente cinq analyses canoniques complètes sur des données
+réelles — chacune accompagnée d'une interprétation substantielle et
+d'une discussion des résultats. Ces exemples illustrent l'application
+de la CANCOR dans des contextes variés : éducation en Haïti, santé
+publique, psychologie cognitive, économie et criminologie.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📋 Données → Exemple réel** donne accès à cinq jeux de
+données : Rohwer, LifeCycleSavings, USArrests, PASEC Haïti et DHS Haïti.
+Sélectionnez un exemple dans la liste déroulante pour charger
+automatiquement les données et effectuer l'analyse complète.
+:::
+
+## Exemple 1 — PASEC Haïti : facteurs de rendement scolaire
+
+### Contexte et données
+
+Les données PASEC Haïti (synthétiques, basées sur CONFEMEN 2019)
+portent sur $N = 200$ élèves du primaire en Haïti.
+
+**Question de recherche** : Dans quelle mesure les facteurs de l'élève
+et de l'école (ensemble X) sont-ils liés au rendement scolaire
+(ensemble Y) ?
+
+```{r pasec-data}
+#| echo: true
+#| code-fold: true
+
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45+12*niveau+rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42+11*niveau+rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48+10*niveau+rnorm(N,0,7), 1)))
+
+X_pasec <- cbind(age, redouble, prescolaire, statut_eco, ressources)
+Y_pasec <- cbind(score_fr, score_math, score_eveil)
+
+cc_pasec <- analyse_cancor(X_pasec, Y_pasec, "PASEC Haïti")
+```
+
+### Résultats
+
+```{r}
+#| label: tbl-pasec-resultats
+#| tbl-cap: "Corrélations canoniques — PASEC Haïti"
+#| echo: false
+
+# Tableau des Rc et tests
+res_w <- cc_pasec$res_w
+Rc    <- cc_pasec$Rc
+s     <- cc_pasec$s
+
+df_rc <- data.frame(
+  Dim   = paste0("Rc", 1:s),
+  Rc    = round(Rc, 4),
+  Rc2   = round(Rc^2, 4),
+  Wilks = round(res_w$stat, 4),
+  F     = round(res_w$approx, 3),
+  p     = ifelse(res_w$p.value<0.001,"<0.001",round(res_w$p.value,4)),
+  Sig   = ifelse(res_w$p.value<0.001,"***",
+          ifelse(res_w$p.value<0.01,"**",
+          ifelse(res_w$p.value<0.05,"*","ns"))))
+
+kable(df_rc,
+      col.names=c("Dim","Rc","Rc²","Wilks Λ","F","p-value","Sig."),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(7, bold=TRUE,
+    color=ifelse(df_rc$Sig %in% c("***","**","*"),"ForestGreen","black"))
+```
+
+```{r}
+#| label: tbl-pasec-structure-1
+#| tbl-cap: "Coefficients de structure X — PASEC Haïti"
+#| echo: false
+
+# Structure canonique
+df_sx <- as.data.frame(round(cc_pasec$sx, 3))
+df_sx <- cbind(Variable=rownames(df_sx), df_sx)
+df_sy <- as.data.frame(round(cc_pasec$sy, 3))
+df_sy <- cbind(Variable=rownames(df_sy), df_sy)
+kable(df_sx,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r}
+#| label: tbl-pasec-structure-2
+#| tbl-cap: "Coefficients de structure Y — PASEC Haïti"
+#| echo: false
+kable(df_sy,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r}
+#| label: tbl-pasec-redondance
+#| tbl-cap: "Indices de redondance — PASEC Haïti"
+#| echo: false
+
+df_rd <- data.frame(
+  Dim  = paste0("Xc",1:s,"/Yc",1:s),
+  Rc2  = round(Rc^2, 4),
+  Ad_X = round(cc_pasec$ad_x, 4),
+  Rd_X = round(cc_pasec$rd_x, 4),
+  Ad_Y = round(cc_pasec$ad_y, 4),
+  Rd_Y = round(cc_pasec$rd_y, 4))
+
+kable(df_rd,
+      col.names=c("Dim","Rc²","Ad(X)","Rd(X|Y)","Ad(Y)","Rd(Y|X)"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(c(4,6), background="#f0f7ee", bold=TRUE)
+```
+
+### Interprétation
+
+::: {.callout-note title="📊 Interprétation — PASEC Haïti"}
+
+**Dimension 1** ($Rc_1$) : La première dimension canonique oppose les
+élèves à capital socioéducatif élevé (statut\_eco et ressources élevés,
+peu de redoublements) aux élèves défavorisés. Cette dimension est
+fortement liée à la réussite scolaire globale dans les trois matières.
+
+**Dimension 2** ($Rc_2$) : Si significative, elle pourrait refléter
+des effets spécifiques à certaines matières non captés par la dimension 1.
+
+**Redondance** : L'indice de Stewart-Love $SL(Y|X)$ indique quelle
+proportion de la variance du rendement scolaire est expliquée par les
+facteurs élève/école. En contexte haïtien, une redondance modérée
+(10–25%) est attendue — le rendement scolaire est multidéterminé et
+les variables disponibles sont des proxies imparfaits.
+
+**Implication pratique** : Les politiques d'amélioration du rendement
+scolaire devraient cibler simultanément le statut socioéconomique
+(difficile à court terme) et les ressources scolaires (plus actionnable).
+:::
+
+## Exemple 2 — DHS Haïti : déterminants de la santé infantile
+
+### Contexte et données
+
+Les données DHS Haïti (synthétiques, basées sur EMMUS-VI 2016–2017)
+portent sur $N = 300$ ménages haïtiens.
+
+**Question de recherche** : Dans quelle mesure les facteurs
+socioéconomiques (X) prédisent-ils les indicateurs de santé infantile (Y) ?
+
+```{r dhs-data}
+#| echo: true
+#| code-fold: true
+
+set.seed(2024)
+N_d <- 300
+educ_mere   <- pmax(0, pmin(17, round(rnorm(N_d, 5.8, 4.2))))
+richesse    <- pmax(5, pmin(95, round(rnorm(N_d, 50, 20))))
+rural       <- rbinom(N_d, 1, 0.58)
+acces_eau   <- rbinom(N_d, 1, ifelse(rural==1, 0.35, 0.72))
+acces_soins <- rbinom(N_d, 1,
+                pmin(0.90, 0.30+0.008*richesse+0.05*(1-rural)))
+
+capital <- 0.35*scale(educ_mere) + 0.35*scale(richesse) +
+           0.15*acces_eau + 0.15*acces_soins -
+           0.20*rural + rnorm(N_d, 0, 0.5)
+
+vaccination <- round(pmax(0, pmin(8, 4.2+1.8*capital+rnorm(N_d,0,1.2))))
+nutrition   <- round(pmax(-4, pmin(3, -0.8+0.9*capital+rnorm(N_d,0,0.9))),2)
+mortalite   <- rbinom(N_d, 1,
+                pmax(0.02, pmin(0.95, 0.18-0.08*capital+rnorm(N_d,0,0.05))))
+
+X_dhs <- cbind(educ_mere, richesse, rural, acces_eau, acces_soins)
+Y_dhs <- cbind(vaccination, nutrition, mortalite)
+
+cc_dhs <- analyse_cancor(X_dhs, Y_dhs, "DHS Haïti")
+```
+
+### Résultats
+
+```{r}
+#| label: tbl-dhs-resultats-1
+#| tbl-cap: "Corrélations canoniques — DHS Haïti"
+#| echo: false
+
+Rc_d  <- cc_dhs$Rc
+s_d   <- cc_dhs$s
+res_wd <- cc_dhs$res_w
+
+df_rcd <- data.frame(
+  Dim   = paste0("Rc", 1:s_d),
+  Rc    = round(Rc_d, 4),
+  Rc2   = round(Rc_d^2, 4),
+  Wilks = round(res_wd$stat, 4),
+  F     = round(res_wd$approx, 3),
+  p     = ifelse(res_wd$p.value<0.001,"<0.001",round(res_wd$p.value,4)),
+  Sig   = ifelse(res_wd$p.value<0.001,"***",
+          ifelse(res_wd$p.value<0.01,"**",
+          ifelse(res_wd$p.value<0.05,"*","ns"))))
+kable(df_rcd,
+      col.names=c("Dim","Rc","Rc²","Wilks Λ","F","p-value","Sig."),
+       
+       booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(7, bold=TRUE,
+    color=ifelse(df_rcd$Sig %in% c("***","**","*"),"ForestGreen","black"))
+
+# Structure canonique
+df_sxd <- as.data.frame(round(cc_dhs$sx, 3))
+df_sxd <- cbind(Variable=rownames(df_sxd), df_sxd)
+```
+
+```{r}
+#| label: tbl-dhs-resultats-2
+#| tbl-cap: "Coefficients de structure X — DHS Haïti"
+#| echo: false
+kable(df_sxd,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+
+df_syd <- as.data.frame(round(cc_dhs$sy, 3))
+df_syd <- cbind(Variable=rownames(df_syd), df_syd)
+```
+
+```{r}
+#| label: tbl-dhs-resultats-3
+#| tbl-cap: "Coefficients de structure Y — DHS Haïti"
+#| echo: false
+kable(df_syd,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+### Interprétation
+
+::: {.callout-note title="📊 Interprétation — DHS Haïti"}
+
+**Dimension 1** : La première dimension met en relation le capital
+socioéconomique global (éducation de la mère, richesse, accès aux
+services) avec les indicateurs de santé infantile (vaccination, nutrition).
+La mortalité, étant un événement rare et binaire, peut avoir un loading
+plus faible sur cette dimension.
+
+**Asymétrie de la redondance** : $Rd(Y|X)$ mesure dans quelle proportion
+les facteurs socioéconomiques expliquent la santé infantile — une question
+de santé publique directement pertinente. $Rd(X|Y)$ (la réciproque) est
+moins pertinente substantiellement.
+
+**Note méthodologique** : La variable `mortalite` est dichotomique —
+sa présence dans un CANCOR standard est acceptable mais limite
+l'interprétation. Une approche alternative serait de traiter Y comme
+un ensemble mixte (continues + dichotomique).
+:::
+
+## Exemple 3 — Rohwer : aptitudes cognitives et rendement scolaire
+
+### Contexte et données
+
+Les données Rohwer (Timm & Carlson, 1975, cités dans Timm 2002)
+portent sur $N = 37$ enfants de maternelle de faible statut
+socioéconomique.
+
+- **Ensemble X** (5 aptitudes cognitives) : naming (*n*), speed (*s*),
+  still & same (*ns*), named opposites (*na*), sentence sequence (*ss*)
+- **Ensemble Y** (3 indicateurs de rendement) : SAT, PPVT, Raven
+
+```{r rohwer-data}
+#| echo: true
+#| code-fold: true
+
+data("Rohwer", package="heplots")
+d_rohwer <- Rohwer[Rohwer$group == 2, ]  # low SES, n=37
+
+X_rohwer <- as.matrix(d_rohwer[, c("n","s","ns","na","ss")])
+Y_rohwer <- as.matrix(d_rohwer[, c("SAT","PPVT","Raven")])
+
+cat(sprintf("N = %d  |  p = %d  |  q = %d\n",
+            nrow(X_rohwer), ncol(X_rohwer), ncol(Y_rohwer)))
+cat("\nStatistiques descriptives :\n")
+print(round(sapply(as.data.frame(cbind(X_rohwer, Y_rohwer)),
+                   function(x) c(M=mean(x), SD=sd(x))), 2))
+
+cc_rohwer <- analyse_cancor(X_rohwer, Y_rohwer, "Rohwer")
+```
+
+### Résultats
+
+```{r}
+#| label: tbl-rohwer-resultats-1
+#| tbl-cap: "Corrélations canoniques — Rohwer (n=37)"
+#| echo: false
+
+Rc_r  <- cc_rohwer$Rc
+s_r   <- cc_rohwer$s
+res_wr <- cc_rohwer$res_w
+
+df_rcr <- data.frame(
+  Dim   = paste0("Rc", 1:s_r),
+  Rc    = round(Rc_r, 4),
+  Rc2   = round(Rc_r^2, 4),
+  Wilks = round(res_wr$stat, 4),
+  F     = round(res_wr$approx, 3),
+  p     = ifelse(res_wr$p.value<0.001,"<0.001",round(res_wr$p.value,4)),
+  Sig   = ifelse(res_wr$p.value<0.001,"***",
+          ifelse(res_wr$p.value<0.01,"**",
+          ifelse(res_wr$p.value<0.05,"*","ns"))))
+kable(df_rcr,
+      col.names=c("Dim","Rc","Rc²","Wilks Λ","F","p-value","Sig."),
+       
+       booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(7, bold=TRUE,
+    color=ifelse(df_rcr$Sig %in% c("***","**","*"),"ForestGreen","black"))
+
+df_sxr <- as.data.frame(round(cc_rohwer$sx, 3))
+df_sxr <- cbind(Variable=rownames(df_sxr), df_sxr)
+```
+
+```{r}
+#| label: tbl-rohwer-resultats-2
+#| tbl-cap: "Coefficients de structure X — Rohwer"
+#| echo: false
+kable(df_sxr,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+
+df_syr <- as.data.frame(round(cc_rohwer$sy, 3))
+df_syr <- cbind(Variable=rownames(df_syr), df_syr)
+```
+
+```{r}
+#| label: tbl-rohwer-resultats-3
+#| tbl-cap: "Coefficients de structure Y — Rohwer"
+#| echo: false
+kable(df_syr,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+
+# Redondance
+df_rdr <- data.frame(
+  Dim  = paste0("Xc",1:s_r,"/Yc",1:s_r),
+  Rc2  = round(Rc_r^2, 4),
+  Ad_X = round(cc_rohwer$ad_x, 4),
+  Rd_X = round(cc_rohwer$rd_x, 4),
+  Ad_Y = round(cc_rohwer$ad_y, 4),
+  Rd_Y = round(cc_rohwer$rd_y, 4))
+```
+
+```{r}
+#| label: tbl-rohwer-resultats-4
+#| tbl-cap: "Indices de redondance — Rohwer"
+#| echo: false
+kable(df_rdr,
+      col.names=c("Dim","Rc²","Ad(X)","Rd(X|Y)","Ad(Y)","Rd(Y|X)"),
+       
+       booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(c(4,6), background="#f0f7ee", bold=TRUE)
+```
+
+### Interprétation
+
+::: {.callout-note title="📊 Interprétation — Rohwer (Timm, 2002)"}
+
+**Dimension 1** : La première dimension canonique met en relation les
+aptitudes cognitives verbales (*n*, *na*, *ss*) avec le rendement
+scolaire global (SAT, PPVT, Raven). Les aptitudes de vitesse et de
+discrimination visuelle (*s*, *ns*) contribuent moins.
+
+**Redondance modeste** : Avec seulement $N = 37$ observations, les
+estimations sont peu précises. La redondance $SL(Y|X)$ reflète que
+les aptitudes cognitives mesurées prédisent modérément le rendement
+scolaire en contexte défavorisé — d'autres facteurs (motivation,
+qualité de l'enseignement, contexte familial) jouent aussi un rôle.
+
+**Note sur N** : $N = 37$ est insuffisant pour une CANCOR stable
+avec $p = 5$ et $q = 3$ ($N$ recommandé ≥ 80). Interpréter avec
+prudence — les résultats peuvent varier substantiellement sur un
+autre échantillon.
+:::
+
+## Exemple 4 — LifeCycleSavings : épargne et démographie
+
+### Contexte et données
+
+Les données `LifeCycleSavings` (Belsley et al., 1980) portent sur
+$N = 50$ pays dans les années 1960–1970.
+
+- **Ensemble X** (structure démographique) : `pop15` (% pop < 15 ans),
+  `pop75` (% pop > 75 ans), `dpi` (revenu disponible per capita)
+- **Ensemble Y** (comportement d'épargne) : `sr` (taux d'épargne),
+  `ddpi` (croissance du revenu disponible)
+
+```{r}
+#| label: tbl-lifecycle-data
+#| tbl-cap: "Statistiques descriptives — LifeCycleSavings"
+#| echo: true
+#| code-fold: true
+
+data("LifeCycleSavings")
+X_lcs <- as.matrix(LifeCycleSavings[, c("pop15","pop75","dpi")])
+Y_lcs <- as.matrix(LifeCycleSavings[, c("sr","ddpi")])
+
+cat(sprintf("N = %d pays  |  p = %d  |  q = %d\n",
+            nrow(X_lcs), ncol(X_lcs), ncol(Y_lcs)))
+
+# Statistiques descriptives
+df_desc <- data.frame(
+  Variable  = c("pop15","pop75","dpi","sr","ddpi"),
+  Ensemble  = c(rep("X",3), rep("Y",2)),
+  Moyenne   = round(sapply(as.data.frame(cbind(X_lcs,Y_lcs)), mean), 2),
+  ET        = round(sapply(as.data.frame(cbind(X_lcs,Y_lcs)), sd), 2),
+  Min       = round(sapply(as.data.frame(cbind(X_lcs,Y_lcs)), min), 2),
+  Max       = round(sapply(as.data.frame(cbind(X_lcs,Y_lcs)), max), 2))
+kable(df_desc,
+      
+      booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1:2, bold=TRUE)
+
+cc_lcs <- analyse_cancor(X_lcs, Y_lcs, "LifeCycleSavings")
+```
+
+### Résultats et interprétation
+
+```{r}
+#| label: tbl-lifecycle-resultats-1
+#| tbl-cap: "Corrélations canoniques — LifeCycleSavings"
+#| echo: false
+
+Rc_l   <- cc_lcs$Rc
+s_l    <- cc_lcs$s
+res_wl <- cc_lcs$res_w
+
+df_rcl <- data.frame(
+  Dim   = paste0("Rc", 1:s_l),
+  Rc    = round(Rc_l, 4),
+  Rc2   = round(Rc_l^2, 4),
+  Wilks = round(res_wl$stat, 4),
+  F     = round(res_wl$approx, 3),
+  p     = ifelse(res_wl$p.value<0.001,"<0.001",round(res_wl$p.value,4)),
+  Sig   = ifelse(res_wl$p.value<0.001,"***",
+          ifelse(res_wl$p.value<0.01,"**",
+          ifelse(res_wl$p.value<0.05,"*","ns"))))
+kable(df_rcl,
+      col.names=c("Dim","Rc","Rc²","Wilks Λ","F","p-value","Sig."),
+       
+       booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(7, bold=TRUE,
+    color=ifelse(df_rcl$Sig %in% c("***","**","*"),"ForestGreen","black"))
+
+df_sxl <- as.data.frame(round(cc_lcs$sx, 3))
+df_sxl <- cbind(Variable=rownames(df_sxl), df_sxl)
+```
+
+```{r}
+#| label: tbl-lifecycle-resultats-2
+#| tbl-cap: "Coefficients de structure X"
+#| echo: false
+kable(df_sxl,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+
+df_syl <- as.data.frame(round(cc_lcs$sy, 3))
+df_syl <- cbind(Variable=rownames(df_syl), df_syl)
+```
+
+```{r}
+#| label: tbl-lifecycle-resultats-3
+#| tbl-cap: "Coefficients de structure Y"
+#| echo: false
+kable(df_syl,
+       
+       booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+::: {.callout-note title="📊 Interprétation — LifeCycleSavings"}
+
+**Dimension 1** : La première dimension canonique met en relation la
+**structure démographique** (proportion de jeunes pop15, revenu dpi)
+avec le **comportement d'épargne** (taux sr).
+
+La théorie du cycle de vie (Modigliani & Brumberg, 1954) prédit que
+les pays avec une forte proportion de jeunes (pop15 élevé) épargnent
+moins — ce que devrait confirmer un coefficient de structure négatif
+pour pop15 côté X et positif pour sr côté Y.
+
+**Contexte comparatif** : Avec $N = 50$ pays et $s = \min(3,2) = 2$
+dimensions canoniques possibles, cette analyse fournit une vision
+plus riche que des corrélations simples entre variables individuelles.
+:::
+
+## Exemple 5 — USArrests : criminalité et urbanisation
+
+### Contexte et données
+
+Les données `USArrests` (McNeil, 1977) portent sur les 50 États
+américains en 1973.
+
+- **Ensemble X** (types de crimes) : `Murder` (taux d'homicides),
+  `Assault` (taux d'agressions)
+- **Ensemble Y** (caractéristiques urbaines) : `UrbanPop`
+  (% population urbaine), `Rape` (taux de viols)
+
+```{r usarrests-data}
+#| echo: true
+#| code-fold: true
+
+X_usa <- as.matrix(USArrests[, c("Murder","Assault")])
+Y_usa <- as.matrix(USArrests[, c("UrbanPop","Rape")])
+
+cat(sprintf("N = %d États  |  p = %d  |  q = %d\n",
+            nrow(X_usa), ncol(X_usa), ncol(Y_usa)))
+cat(sprintf("s = min(%d,%d) = %d dimension(s)\n",
+            ncol(X_usa), ncol(Y_usa),
+            min(ncol(X_usa), ncol(Y_usa))))
+
+cc_usa <- analyse_cancor(X_usa, Y_usa, "USArrests")
+```
+
+### Résultats et interprétation
+
+```{r}
+#| label: tbl-usarrests-resultats-1
+#| tbl-cap: "Corrélations canoniques et tests"
+#| echo: false
+
+Rc_u   <- cc_usa$Rc
+s_u    <- cc_usa$s
+res_wu <- cc_usa$res_w
+
+df_rcu <- data.frame(
+  Dim   = paste0("Rc", 1:s_u),
+  Rc    = round(Rc_u, 4),
+  Rc2   = round(Rc_u^2, 4),
+  Wilks = round(res_wu$stat, 4),
+  F     = round(res_wu$approx, 3),
+  p     = ifelse(res_wu$p.value<0.001,"<0.001",round(res_wu$p.value,4)),
+  Sig   = ifelse(res_wu$p.value<0.001,"***",
+          ifelse(res_wu$p.value<0.01,"**",
+          ifelse(res_wu$p.value<0.05,"*","ns"))))
+kable(df_rcu,
+      col.names=c("Dim","Rc","Rc²","Wilks Λ","F","p-value","Sig."),
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(7, bold=TRUE,
+    color=ifelse(df_rcu$Sig %in% c("***","**","*"),"ForestGreen","black"))
+
+df_sxu <- as.data.frame(round(cc_usa$sx, 3))
+df_sxu <- cbind(Variable=rownames(df_sxu), df_sxu)
+df_syu <- as.data.frame(round(cc_usa$sy, 3))
+df_syu <- cbind(Variable=rownames(df_syu), df_syu)
+```
+
+```{r}
+#| label: tbl-usarrests-resultats-2
+#| tbl-cap: "Coefficients de structure — ensemble X"
+#| echo: false
+kable(df_sxu, booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r}
+#| label: tbl-usarrests-resultats-3
+#| tbl-cap: "Coefficients de structure — ensemble Y"
+#| echo: false
+kable(df_syu, booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+::: {.callout-note title="📊 Interprétation — USArrests"}
+
+**Cas particulier** : Avec $p = q = 2$, il y a exactement $s = 2$
+dimensions canoniques. Les deux paires de variables canoniques
+épuisent alors toute la covariation entre les deux ensembles —
+aucune dimension n'est tronquée.
+
+**Dimension 1** : Met en relation la **violence grave** (meurtres et
+agressions) avec l'**urbanisation et les agressions sexuelles**. Les
+États avec des taux de crimes violents élevés ont aussi tendance à
+être plus urbanisés et à avoir des taux de viols plus élevés — un
+facteur de criminalité générale.
+
+**Dimension 2** : Si significative, elle capturerait des aspects
+résiduels — par exemple, des États avec des profils criminels atypiques
+(crimes violents sans forte urbanisation, ou vice versa).
+
+**Mise en garde** : Ces données de 1973 reflètent des réalités
+sociales dépassées. L'interprétation doit être faite avec précaution
+et replacée dans son contexte historique.
+:::
+
+## Tableau comparatif des cinq analyses
+
+```{r}
+#| label: tbl-tableau-comparatif
+#| tbl-cap: "Tableau comparatif des cinq analyses canoniques"
+#| echo: false
+
+# Résumé de toutes les analyses
+analyses <- list(
+  list(nom="PASEC Haïti", N=200, p=5, q=3, cc=cc_pasec),
+  list(nom="DHS Haïti",   N=300, p=5, q=3, cc=cc_dhs),
+  list(nom="Rohwer",      N=37,  p=5, q=3, cc=cc_rohwer),
+  list(nom="LifeCycleSavings", N=50, p=3, q=2, cc=cc_lcs),
+  list(nom="USArrests",   N=50,  p=2, q=2, cc=cc_usa))
+
+df_comp <- do.call(rbind, lapply(analyses, function(a) {
+  Rc  <- a$cc$Rc
+  s   <- a$cc$s
+  rw  <- a$cc$res_w
+  n_sig <- if (!is.null(rw)) sum(rw$p.value < 0.05) else NA
+  sl_y  <- sum(a$cc$rd_y)
+  data.frame(
+    Analyse  = a$nom,
+    N        = a$N,
+    p        = a$p,
+    q        = a$q,
+    s        = s,
+    Rc1      = round(Rc[1], 3),
+    Rc1_2    = round(Rc[1]^2, 3),
+    N_sig    = n_sig,
+    SL_Y_X   = round(sl_y, 3))
+}))
+
+kable(df_comp,
+      col.names=c("Analyse","N","p","q","s","Rc₁","Rc₁²",
+                  "Dim. sig.","SL(Y/X)"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"), font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(c(6,9), background="#f0f7ee")
+```
+
+## Résumé du chapitre
+
+Ce chapitre a présenté cinq analyses canoniques complètes :
+
+1. **PASEC Haïti** (N=200) : facteurs élève/école → rendement scolaire ;
+   contexte éducatif haïtien ; redondance modérée attendue
+
+2. **DHS Haïti** (N=300) : facteurs socioéconomiques → santé infantile ;
+   variable binaire (mortalité) à interpréter avec prudence
+
+3. **Rohwer** (N=37) : aptitudes cognitives → rendement scolaire ;
+   N insuffisant pour estimations stables — résultats indicatifs
+
+4. **LifeCycleSavings** (N=50 pays) : structure démographique → épargne ;
+   application de la théorie du cycle de vie
+
+5. **USArrests** (N=50, p=q=2) : crimes violents → urbanisation/viols ;
+   cas particulier avec 2 dimensions exactement
+
+**Leçons transversales :**
+
+- La taille d'échantillon est cruciale — N=37 (Rohwer) donne des
+  résultats instables ; N=200–300 est plus raisonnable
+- La redondance ($SL$) est presque toujours plus petite que $Rc_1^2$
+- L'interprétation substantielle doit être ancrée dans la théorie
+  du domaine, pas seulement dans les valeurs numériques
+- Les variables dichotomiques dans Y (mortalite) limitent
+  l'interprétation canonique standard
+
+## Références du chapitre
+
+Belsley, D.A., Kuh, E., & Welsch, R.E. (1980). *Regression diagnostics*.
+Wiley.
+
+CONFEMEN/PASEC (2019). *Rapport international PASEC 2019*. Dakar : CONFEMEN.
+
+McNeil, D.R. (1977). *Interactive data analysis*. Wiley.
+
+Ministère de la Santé Publique et de la Population (2018). *Enquête
+mortalité, morbidité et utilisation des services (EMMUS-VI)*. Haïti.
+
+Modigliani, F., & Brumberg, R. (1954). Utility analysis and the
+consumption function. In K. Kurihara (Ed.), *Post-Keynesian economics*.
+Rutgers University Press.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.

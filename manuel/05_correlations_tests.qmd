@@ -1,0 +1,714 @@
+# Corrélations canoniques et tests de signification {#sec-correlations-tests}
+
+```{r setup-ch5}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCP)
+library(moments)
+
+# Données PASEC Haïti
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45 + 12*niveau + rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42 + 11*niveau + rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48 + 10*niveau + rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+colnames(X_mat) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Y_mat) <- c("score_fr","score_math","score_eveil")
+```
+
+Ce chapitre présente l'extraction et l'interprétation des corrélations
+canoniques, ainsi que les tests de signification permettant de déterminer
+combien de dimensions canoniques sont statistiquement significatives.
+Il s'appuie sur les données PASEC Haïti introduites au chapitre précédent.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📈 Analyse → 🔗 Corrélations canoniques** affiche le tableau
+des corrélations canoniques $Rc_k$ avec les tests de Wilks $\Lambda$
+séquentiels et les 4 critères multivariés. Le bouton ℹ️ ouvre un guide
+d'interprétation détaillé.
+:::
+
+## Extraction des corrélations canoniques
+
+### Calcul avec R
+
+La fonction `cancor()` de R calcule les corrélations canoniques, les
+coefficients canoniques bruts et les moyennes des variables. Pour obtenir
+des résultats plus complets, le package `CCA` fournit la fonction `cc()`
+et `comput()` :
+
+```{r extraction}
+#| echo: true
+#| code-fold: false
+
+library(CCA)
+library(CCP)
+
+# Méthode 1 — cancor() de base
+res_base <- cancor(X_mat, Y_mat)
+
+# Corrélations canoniques
+cat("Corrélations canoniques Rc :\n")
+print(round(res_base$cor, 4))
+
+cat("\nRacines latentes Rc² :\n")
+print(round(res_base$cor^2, 4))
+```
+
+```{r extraction-cca}
+#| echo: true
+#| code-fold: true
+
+# Méthode 2 — CCA::cc() pour résultats complets
+res_cc  <- cc(X_mat, Y_mat)
+res_ext <- comput(X_mat, Y_mat, res_cc)
+
+cat("Résultats complets via CCA::cc() :\n")
+cat(sprintf("Nombre de dimensions : s = min(%d, %d) = %d\n",
+            ncol(X_mat), ncol(Y_mat),
+            min(ncol(X_mat), ncol(Y_mat))))
+cat("\nCorrélations canoniques :\n")
+for (k in 1:length(res_cc$cor)) {
+  cat(sprintf("  Rc%d = %.4f  (Rc%d² = %.4f)\n",
+              k, res_cc$cor[k], k, res_cc$cor[k]^2))
+}
+```
+
+### Propriétés fondamentales
+
+Les corrélations canoniques vérifient les propriétés suivantes :
+
+1. **Ordonnancement** : $Rc_1 \geq Rc_2 \geq \cdots \geq Rc_s \geq 0$
+2. **Borne supérieure** : $Rc_1 \geq \max_{j,k} |r(X_j, Y_k)|$
+3. **Nombre** : $s = \min(p, q)$ corrélations canoniques au maximum
+4. **Interprétation** : $Rc_k^2$ est la proportion de variance partagée
+   entre $Xc_k$ et $Yc_k$ sur la $k$-ème dimension
+
+::: {.callout-important title="📌 Rc₁ est toujours ≥ à la plus grande corrélation de Rxy"}
+
+Dans notre exemple PASEC, vérifions :
+
+```{r verification-rc1}
+#| echo: true
+#| code-fold: true
+
+Rxy <- cor(X_mat, Y_mat)
+max_rxy <- max(abs(Rxy))
+Rc1     <- res_base$cor[1]
+
+cat(sprintf("Plus grande corrélation dans Rxy : %.4f\n", max_rxy))
+cat(sprintf("Première corrélation canonique Rc₁ : %.4f\n", Rc1))
+cat(sprintf("Rc₁ ≥ max|Rxy| ? %s\n",
+            ifelse(Rc1 >= max_rxy, "OUI ✓", "NON ✗")))
+```
+:::
+
+## Le tableau des corrélations canoniques
+
+### Contenu du tableau
+
+Le tableau standard des corrélations canoniques présente, pour chaque
+dimension $k$ :
+
+```{r}
+#| label: tbl-tableau-rc
+#| tbl-cap: "Corrélations canoniques et tests de Wilks Λ séquentiels — PASEC Haïti"
+#| echo: true
+#| code-fold: true
+
+Rc  <- res_base$cor
+s   <- length(Rc)
+
+# Tests de Wilks via CCP
+res_w <- p.asym(Rc, N, ncol(X_mat), ncol(Y_mat), tstat="Wilks")
+
+df_rc <- data.frame(
+  Dimension = paste0("Rc", 1:s),
+  Rc        = round(Rc, 4),
+  Rc2       = round(Rc^2, 4),
+  Wilks     = round(res_w$stat, 4),
+  F         = round(res_w$approx, 3),
+  df1       = round(res_w$df1, 1),
+  df2       = round(res_w$df2, 1),
+  p         = ifelse(res_w$p.value < 0.001, "< 0.001",
+                     round(res_w$p.value, 4)),
+  Sign      = ifelse(res_w$p.value < 0.001, "***",
+              ifelse(res_w$p.value < 0.01,  "**",
+              ifelse(res_w$p.value < 0.05,  "*", "ns"))))
+
+kable(df_rc,
+      col.names=c("Dimension","Rc","Rc²","Wilks Λ","F approx.",
+                  "df₁","df₂","p-value","Sig."),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(9, bold=TRUE,
+              color=ifelse(df_rc$Sign %in% c("***","**","*"),
+                           "ForestGreen", "black"))
+```
+
+### Interprétation du tableau
+
+**Lecture colonne par colonne :**
+
+- **Dimension** : $Rc_1$ à $Rc_s$ — ordonnées de la plus forte à la plus faible
+- **Rc** : corrélation canonique — mesure la force de la relation sur cette dimension
+- **Rc²** (racine latente) : proportion de variance partagée entre $Xc_k$ et $Yc_k$
+- **Wilks Λ** : test séquentiel — $\Lambda_k = \prod_{j=k}^{s}(1-Rc_j^2)$
+- **F approx.** : approximation F de Rao de la statistique de Wilks
+- **df₁, df₂** : degrés de liberté du test F
+- **p-value** : signification statistique
+
+**Lecture ligne par ligne :**
+
+La première ligne teste $H_0 : Rc_1 = Rc_2 = Rc_3 = 0$ (toutes les
+dimensions nulles simultanément). La deuxième ligne teste $H_0 : Rc_2 = Rc_3 = 0$
+(en supposant que $Rc_1$ est significative), et ainsi de suite.
+
+**Règle de décision :**
+
+On retient les dimensions canoniques jusqu'à la première dimension
+non significative au seuil choisi (généralement $\alpha = 0.05$).
+
+::: {.callout-tip title="💡 Interprétation pour le PASEC Haïti"}
+
+Dans notre exemple :
+
+- **Dimension 1** : $Rc_1$ significative → il existe une relation
+  canonique forte entre les facteurs élève/école et le rendement scolaire
+- **Dimension 2** : à vérifier selon les résultats obtenus
+- **Dimension 3** : souvent non significative avec ce type de données
+
+La première dimension capture probablement le **facteur général de
+réussite scolaire** — les élèves avec un bon statut socioéconomique
+et des ressources scolaires adéquates obtiennent de meilleurs scores
+dans toutes les matières.
+:::
+
+### Repères d'interprétation de Rc et Rc²
+
+```{r}
+#| label: tbl-reperes
+#| tbl-cap: "Repères d'interprétation des corrélations canoniques"
+#| echo: false
+df_rep <- data.frame(
+  Rc        = c("< 0.10", "0.10 – 0.29", "0.30 – 0.49",
+                "0.50 – 0.69", "0.70 – 0.89", "≥ 0.90"),
+  Rc2       = c("< 0.01", "0.01 – 0.08", "0.09 – 0.24",
+                "0.25 – 0.48", "0.49 – 0.79", "≥ 0.81"),
+  Relation  = c("Négligeable", "Faible", "Modérée",
+                "Forte", "Très forte", "Quasi parfaite"),
+  Contexte  = c(
+    "Aucun intérêt pratique",
+    "Relation existante mais limitée",
+    "Relation substantielle — interprétable",
+    "Relation forte — dimension importante",
+    "Relation très forte — rare en sciences sociales",
+    "Exceptionnel — vérifier la multicolinéarité"))
+kable(df_rep,
+      col.names=c("Rc","Rc²","Relation","Contexte"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1:2, monospace=TRUE) |>
+  column_spec(3, bold=TRUE) |>
+  row_spec(1, bold=FALSE) |>
+  row_spec(3:4, background="#f0f7ee") |>
+  row_spec(5:6, background="#fff3cd")
+```
+
+::: {.callout-warning title="⚠️ Significance statistique ≠ importance pratique"}
+
+Une corrélation canonique peut être **statistiquement significative**
+mais **pratiquement négligeable**, surtout avec de grands échantillons
+($N > 500$).
+
+À l'inverse, avec un petit échantillon ($N < 50$), une corrélation
+canonique substantielle peut ne pas atteindre le seuil de signification.
+
+**Toujours rapporter à la fois la signification statistique ET la taille
+de l'effet ($Rc²$, coefficients de redondance).**
+:::
+
+## Les quatre critères multivariés
+
+### Présentation des critères
+
+Quatre critères sont couramment utilisés pour tester la signification
+des corrélations canoniques. Ils diffèrent par leur formule et leur
+sensibilité aux différentes configurations des données :
+
+```{r}
+#| label: tbl-quatre-criteres
+#| tbl-cap: "Comparaison des 4 critères multivariés — PASEC Haïti"
+#| echo: true
+#| code-fold: true
+
+Rc <- res_base$cor
+p  <- ncol(X_mat)
+q  <- ncol(Y_mat)
+
+# Calculer les 4 critères via CCP
+noms <- c("Wilks","Hotelling","Pillai","Roy")
+resultats <- lapply(noms, function(nm) {
+  tryCatch(p.asym(Rc, N, p, q, tstat=nm), error=function(e) NULL)
+})
+names(resultats) <- noms
+
+# Tableau comparatif
+df_4 <- do.call(rbind, lapply(noms, function(nm) {
+  r <- resultats[[nm]]
+  if (is.null(r)) return(NULL)
+  data.frame(
+    Critere = nm,
+    Dim     = paste0("Rc", seq_len(length(r$stat))),
+    Stat    = round(r$stat, 4),
+    F       = round(r$approx, 3),
+    df1     = round(r$df1, 1),
+    df2     = round(r$df2, 1),
+    p       = ifelse(r$p.value < 0.001, "< 0.001",
+                     round(r$p.value, 4)),
+    Sign    = ifelse(r$p.value < 0.001, "***",
+              ifelse(r$p.value < 0.01,  "**",
+              ifelse(r$p.value < 0.05,  "*", "ns"))))
+}))
+
+kable(df_4,
+      col.names=c("Critère","Dim","Stat.","F","df₁","df₂","p-value","Sig."),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  collapse_rows(columns=1, valign="middle") |>
+  column_spec(1, bold=TRUE)
+```
+
+### Description de chaque critère
+
+**1. Wilks Lambda ($\Lambda$)**
+
+$$\Lambda_k = \prod_{j=k}^{s}(1 - Rc_j^2)$$
+
+C'est le critère le plus utilisé. $\Lambda$ proche de 0 indique une
+relation forte ; $\Lambda$ proche de 1 indique une relation nulle. Le
+test séquentiel retire successivement les dimensions significatives.
+Pour le **test global** ($k=1$, toutes les dimensions à la fois),
+$\Lambda_1$ admet aussi la forme en déterminants
+$\Lambda_1 = |\mathbf{R}| / (|\mathbf{R}_{xx}||\mathbf{R}_{yy}|)$, où
+$\mathbf{R}$ est la matrice de corrélation complète des $p+q$ variables
+(cette identité ne vaut que pour $k=1$).
+
+**2. Trace de Pillai-Bartlett ($V$)**
+
+$$V = \sum_{k=1}^{s} Rc_k^2 = \sum_{k=1}^{s} \frac{\lambda_k}{1+\lambda_k}$$
+
+C'est la somme des racines latentes. Le critère de Pillai est le
+**plus robuste** aux violations des hypothèses (non-normalité, petits
+échantillons, matrices hétérogènes). En cas de doute, c'est le critère
+à privilégier.
+
+**3. Trace de Hotelling-Lawley ($T$)**
+
+$$T = \sum_{k=1}^{s} \frac{Rc_k^2}{1-Rc_k^2} = \sum_{k=1}^{s} \lambda_k$$
+
+C'est la somme des valeurs propres. Le critère de Hotelling est
+particulièrement approprié avec de grands échantillons.
+
+**4. Racine de Roy ($\theta$)**
+
+$$\theta = Rc_1^2 = \frac{\lambda_1}{1+\lambda_1}$$
+
+Roy ne tient compte que de la **première** corrélation canonique. Il
+fournit une **borne supérieure** de la p-value — si Roy n'est pas
+significatif, aucun des autres critères ne le sera.
+
+### Concordance et discordance des critères
+
+```{r}
+#| label: tbl-concordance
+#| tbl-cap: "Interprétation de la concordance entre les 4 critères"
+#| echo: false
+df_conc <- data.frame(
+  Situation = c(
+    "Tous significatifs",
+    "Seul Pillai significatif",
+    "Wilks et Hotelling, pas Pillai",
+    "Aucun significatif"),
+  Conclusion = c(
+    "Résultat robuste — conclusion fiable",
+    "Résultat fragile — augmenter N ou vérifier les conditions",
+    "Possible avec données non normales — privilégier Pillai",
+    "Aucune relation canonique significative"),
+  Action = c(
+    "Procéder à l'interprétation",
+    "Prudence — collecter plus de données",
+    "Vérifier la normalité — utiliser le test de permutation",
+    "Arrêter l'analyse ou reconsidérer le modèle"))
+kable(df_conc,
+      col.names=c("Situation","Conclusion","Action recommandée"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  row_spec(1, background="#f0f7ee") |>
+  row_spec(4, background="#fdf2f2")
+```
+
+::: {.callout-tip title="💡 Quel critère utiliser ?"}
+
+En pratique, dans la grande majorité des situations :
+
+1. **Wilks $\Lambda$** en premier — c'est le standard
+2. Si doute sur les conditions → **Pillai-Bartlett** (plus robuste)
+3. **Roy** pour vérifier la borne supérieure
+4. Si $N < 50$ → **test de permutation** (voir section suivante)
+
+Si tous les critères concordent, la conclusion est robuste.
+:::
+
+## Le test séquentiel de Wilks
+
+### Principe du test séquentiel
+
+Le test de Wilks $\Lambda$ est dit **séquentiel** car il teste
+successivement l'hypothèse nulle que les $k$ dernières dimensions
+canoniques sont simultanément nulles :
+
+$$H_0^{(k)} : Rc_k = Rc_{k+1} = \cdots = Rc_s = 0$$
+
+Pour chaque $k = 1, 2, \ldots, s$ :
+
+$$\Lambda_k = \prod_{j=k}^{s}(1 - Rc_j^2)$$
+
+La statistique de test utilise l'**approximation F de Rao** :
+
+$$F_k = \frac{1 - \Lambda_k^{1/t_k}}{\Lambda_k^{1/t_k}} \times \frac{df_{2k}}{df_{1k}}$$
+
+où $t_k$, $df_{1k}$ et $df_{2k}$ sont des fonctions de $N$, $p$, $q$ et $k$.
+
+### Illustration graphique
+
+```{r fig-tests-seq}
+#| echo: false
+#| fig-cap: "Tests séquentiels de Wilks Λ — dimensions significatives en vert, non significatives en rouge"
+#| fig-height: 4
+
+res_w <- p.asym(Rc, N, p, q, tstat="Wilks")
+df_plot <- data.frame(
+  Dim    = paste0("Rc", seq_len(length(res_w$stat))),
+  neglog = -log10(pmax(res_w$p.value, 1e-10)),
+  pval   = res_w$p.value,
+  Sig    = res_w$p.value < 0.05)
+
+ggplot(df_plot, aes(x=Dim, y=neglog, fill=Sig)) +
+  geom_col(alpha=0.8, width=0.6) +
+  geom_hline(yintercept=-log10(0.05), linetype="dashed",
+             color="red", linewidth=1) +
+  geom_text(aes(label=ifelse(pval < 0.001, "< 0.001",
+                             round(pval, 3))),
+            vjust=-0.5, size=3.5) +
+  scale_fill_manual(values=c("FALSE"="#C44E52","TRUE"="#55A868"),
+                    labels=c("Non significative","Significative"),
+                    name=NULL) +
+  annotate("text", x=0.6, y=-log10(0.05)+0.08,
+           label="α = 0.05", color="red", size=3.5, hjust=0) +
+  labs(title="Tests séquentiels de Wilks Λ",
+       subtitle="-log₁₀(p-value) : au-dessus de la ligne rouge = significatif",
+       x=NULL, y="-log₁₀(p-value)") +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+### Combien de dimensions retenir ?
+
+La règle de décision est simple :
+
+::: {.callout-important title="📌 Règle de décision — Nombre de dimensions significatives"}
+
+1. Commencez par le test de la **première ligne** ($H_0^{(1)}$)
+2. Si significatif → la première dimension est à retenir ; testez la deuxième ligne
+3. Si non significatif → **arrêtez** — aucune dimension n'est significative
+4. Continuez jusqu'à la première ligne non significative
+5. **Retenez toutes les dimensions significatives**
+
+**Exemple :** Si $H_0^{(1)}$ et $H_0^{(2)}$ sont rejetées, mais
+$H_0^{(3)}$ ne l'est pas → on retient **2 dimensions canoniques**.
+:::
+
+## Le test de permutation
+
+### Principe
+
+Le test de permutation est une alternative **non paramétrique** aux
+tests asymptotiques. Il est particulièrement utile quand :
+
+- $N < 50$ — les approximations asymptotiques sont peu fiables
+- Les données s'écartent de la normalité multivariée
+- On veut valider les résultats des tests asymptotiques
+
+**Algorithme :**
+
+1. Calculer $\Lambda_{obs}$ sur les données originales
+2. Permuter aléatoirement les lignes de **Y** ($B$ fois)
+3. Calculer $\Lambda_b$ pour chaque permutation $b = 1, \ldots, B$
+4. La p-value est $\hat{p} = \dfrac{1 + \#\{b : \Lambda_b \leq \Lambda_{obs}\}}{B + 1}$
+   (la correction $+1$ inclut la valeur observée et garantit une p-value
+   jamais strictement nulle)
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Vous n'avez pas besoin d'écrire ce code pour l'essayer : l'onglet
+**📈 Analyse → 🎲 Permutation** exécute exactement cet algorithme. Réglez le
+curseur **Permutations** (de 1 000 à 100 000, selon la précision voulue),
+cliquez sur **Lancer**, et lisez la p-value ainsi que l'**histogramme de la
+distribution nulle** de $\Lambda$ — la version interactive de la figure
+ci-dessous, avec la valeur observée marquée. Le bouton ℹ️ y rappelle comment
+lire le graphique. Comparez la p-value de permutation à celle du test de
+Wilks asymptotique de l'onglet **🔗 Corrélations canoniques** : sur un grand
+échantillon bien conditionné, elles concordent ; sur un petit $N$ ou en
+présence de non-normalité, la permutation est la référence.
+:::
+
+```{r test-permutation}
+#| echo: true
+#| code-fold: true
+#| cache: true
+
+set.seed(42)
+B <- 999  # nombre de permutations
+
+# Wilks Lambda observé
+Rc_obs  <- cancor(X_mat, Y_mat)$cor
+wilks_obs <- prod(1 - Rc_obs^2)
+
+# Distribution de permutation
+wilks_perm <- numeric(B)
+for (b in 1:B) {
+  Y_perm       <- Y_mat[sample(N), , drop=FALSE]
+  Rc_b         <- cancor(X_mat, Y_perm)$cor
+  wilks_perm[b] <- prod(1 - Rc_b^2)
+}
+
+p_perm <- (1 + sum(wilks_perm <= wilks_obs)) / (B + 1)
+
+cat(sprintf("Test de permutation (%d permutations)\n", B))
+cat(sprintf("─────────────────────────────────────────\n"))
+cat(sprintf("Wilks Λ observé        = %.4f\n", wilks_obs))
+cat(sprintf("Wilks Λ moyen (H₀)     = %.4f\n", mean(wilks_perm)))
+cat(sprintf("Wilks Λ médian (H₀)    = %.4f\n", median(wilks_perm)))
+cat(sprintf("p-value permutation    = %.4f %s\n",
+            p_perm,
+            ifelse(p_perm < 0.001, "***",
+            ifelse(p_perm < 0.01,  "**",
+            ifelse(p_perm < 0.05,  "*", "ns")))))
+```
+
+```{r fig-permutation}
+#| echo: false
+#| fig-cap: "Distribution de permutation de Wilks Λ — la ligne rouge indique la valeur observée"
+#| fig-height: 4.5
+
+df_perm <- data.frame(wilks=wilks_perm)
+ggplot(df_perm, aes(x=wilks)) +
+  geom_histogram(aes(y=after_stat(density)),
+                 bins=40, fill="#4C72B0", alpha=0.7,
+                 color="white") +
+  geom_density(color="#4C72B0", linewidth=0.8) +
+  geom_vline(xintercept=wilks_obs, color="red",
+             linetype="dashed", linewidth=1.2) +
+  annotate("text", x=wilks_obs+0.01, y=Inf,
+           label=sprintf("Λ obs = %.4f\np = %.4f",
+                         wilks_obs, p_perm),
+           vjust=2, hjust=0, color="red", size=4,
+           fontface="bold") +
+  labs(title=sprintf("Distribution de permutation — Wilks Λ (%d permutations)", B),
+       subtitle="Distribution nulle empirique | Ligne rouge = valeur observée",
+       x="Wilks Λ", y="Densité") +
+  theme_minimal(base_size=12)
+```
+
+### Lecture du graphique de permutation
+
+- L'**histogramme** représente la distribution de $\Lambda$ sous $H_0$
+  (quand X et Y sont indépendants)
+- La **ligne rouge** indique la valeur observée de $\Lambda$
+- Plus la ligne rouge est à **gauche** de la distribution, plus la
+  p-value est petite et la relation significative
+- La p-value est la **proportion de permutations** pour lesquelles
+  $\Lambda_{perm} \leq \Lambda_{obs}$
+
+::: {.callout-tip title="💡 Nombre de permutations recommandé"}
+
+| Précision souhaitée | Nombre de permutations | p-value minimale |
+|--------------------|-----------------------|-----------------|
+| Exploratoire | 999 | 0.001 |
+| Standard | 4 999 | 0.0002 |
+| Publication | 9 999 | 0.0001 |
+| Haute précision | 99 999 | 0.00001 |
+
+Avec les ordinateurs modernes, 9 999 permutations ne prennent que
+quelques secondes pour des analyses de taille raisonnable.
+:::
+
+## Visualisation des corrélations canoniques
+
+### Graphique des Rc et Rc²
+
+```{r fig-rc}
+#| echo: false
+#| fig-cap: "Corrélations canoniques et racines latentes — PASEC Haïti"
+#| fig-height: 4.5
+
+s <- length(Rc)
+df_bar <- data.frame(
+  Dim  = rep(paste0("Rc", 1:s), 2),
+  Type = rep(c("Rc","Rc²"), each=s),
+  Val  = c(Rc, Rc^2),
+  Sig  = rep(res_w$p.value < 0.05, 2))
+
+df_bar$Dim <- factor(df_bar$Dim, levels=paste0("Rc", 1:s))
+
+ggplot(df_bar, aes(x=Dim, y=Val, fill=interaction(Type, Sig))) +
+  geom_col(position="dodge", alpha=0.85, width=0.7) +
+  geom_text(aes(label=round(Val, 3)),
+            position=position_dodge(0.7),
+            vjust=-0.4, size=3.5) +
+  scale_fill_manual(
+    values=c("Rc.TRUE"   ="#4C72B0",
+             "Rc².TRUE"  ="#93B7D8",
+             "Rc.FALSE"  ="#C44E52",
+             "Rc².FALSE" ="#E8A0A0"),
+    labels=c("Rc (sig.)", "Rc² (sig.)",
+             "Rc (non sig.)", "Rc² (non sig.)"),
+    name=NULL) +
+  scale_y_continuous(limits=c(0, 1.05)) +
+  labs(title="Corrélations canoniques (Rc) et racines latentes (Rc²)",
+       subtitle="Bleu = dimension significative | Rouge = non significative",
+       x=NULL, y="Valeur") +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+## Application complète — PASEC Haïti
+
+Récapitulons l'analyse complète pour les données PASEC Haïti :
+
+```{r application-complete}
+#| echo: true
+#| code-fold: true
+
+cat("═══════════════════════════════════════════════════════════\n")
+cat("  CANCOR — PASEC HAÏTI (données synthétiques, N=200)\n")
+cat("  X : facteurs élève/école (p=5)\n")
+cat("  Y : scores scolaires (q=3)\n")
+cat("═══════════════════════════════════════════════════════════\n\n")
+
+cat("1. CORRÉLATIONS CANONIQUES\n")
+cat("───────────────────────────────────────────────────────────\n")
+for (k in 1:s) {
+  cat(sprintf("  Rc%d = %.4f  Rc%d² = %.4f\n", k, Rc[k], k, Rc[k]^2))
+}
+
+cat("\n2. TESTS DE WILKS Λ SÉQUENTIELS\n")
+cat("───────────────────────────────────────────────────────────\n")
+cat(sprintf("  %-14s  %8s  %8s  %6s  %6s  %s\n",
+            "Hypothèse","Wilks Λ","F","df₁","df₂","p-value"))
+for (k in 1:length(res_w$stat)) {
+  sig <- ifelse(res_w$p.value[k]<0.001,"***",
+         ifelse(res_w$p.value[k]<0.01, "**",
+         ifelse(res_w$p.value[k]<0.05, "*", "ns")))
+  cat(sprintf("  H₀: Rc%d=...=Rc%d=0  %8.4f  %8.3f  %6.1f  %6.1f  %s %s\n",
+              k, s,
+              res_w$stat[k], res_w$approx[k],
+              res_w$df1[k], res_w$df2[k],
+              ifelse(res_w$p.value[k]<0.001,"<0.001",
+                     round(res_w$p.value[k],4)), sig))
+}
+
+n_sig <- sum(res_w$p.value < 0.05)
+cat(sprintf("\n→ %d dimension(s) canonique(s) significative(s) sur %d\n",
+            n_sig, s))
+
+cat("\n3. INTERPRÉTATION\n")
+cat("───────────────────────────────────────────────────────────\n")
+for (k in 1:s) {
+  pv <- res_w$p.value[k]
+  force <- if (Rc[k]^2 >= 0.50) "forte"
+           else if (Rc[k]^2 >= 0.25) "modérée"
+           else if (Rc[k]^2 >= 0.10) "faible"
+           else "négligeable"
+  sig_txt <- if (pv < 0.05) "significative" else "NON significative"
+  cat(sprintf("  Dimension %d : Rc%d = %.3f (Rc%d² = %.3f)\n",
+              k, k, Rc[k], k, Rc[k]^2))
+  cat(sprintf("    Relation %s — %s (p = %s)\n\n",
+              force, sig_txt,
+              ifelse(pv<0.001,"<0.001",round(pv,4))))
+}
+```
+
+## Résumé du chapitre
+
+Ce chapitre a couvert les corrélations canoniques et les tests de
+signification :
+
+1. **Extraction** : `cancor()` et `CCA::cc()` pour les corrélations
+   canoniques $Rc_k$ et les coefficients
+
+2. **Propriétés** : ordonnancement, $Rc_1 \geq \max|\mathbf{R}_{xy}|$,
+   nombre $s = \min(p,q)$
+
+3. **Tableau standard** : $Rc_k$, $Rc_k^2$, Wilks $\Lambda$, F approx.,
+   p-value séquentielle
+
+4. **Repères d'interprétation** : de négligeable (<0.01) à quasi parfaite (≥0.81)
+
+5. **4 critères multivariés** : Wilks (standard), Pillai (robuste),
+   Hotelling (grand N), Roy (borne sup.)
+
+6. **Test séquentiel** : on retient les dimensions jusqu'à la première
+   non significative
+
+7. **Test de permutation** : alternative non paramétrique,
+   recommandé si $N < 50$ ou non-normalité
+
+8. **Signification vs importance** : toujours rapporter $Rc^2$ et les
+   coefficients de redondance en plus de la p-value
+
+## Références du chapitre
+
+Bartlett, M.S. (1941). The statistical significance of canonical
+correlations. *Biometrika*, 32(1), 29–37.
+
+Rao, C.R. (1951). An asymptotic expansion of the distribution of
+Wilks' criterion. *Bulletin of the International Statistical
+Institute*, 33, 177–180.
+
+Stewart, D., & Love, W. (1968). A general canonical correlation index.
+*Psychological Bulletin*, 70(3), 160–163.
+
+Tabachnick, B.G., & Fidell, L.S. (2019). *Using multivariate
+statistics* (7e éd.). Pearson.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.
+
+Wilks, S.S. (1932). Certain generalizations in the analysis of
+variance. *Biometrika*, 24(3/4), 471–494.

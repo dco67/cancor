@@ -1,0 +1,624 @@
+# Structure canonique {#sec-structure-canonique}
+
+```{r setup-ch7}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+library(reshape2)
+library(gridExtra)
+
+# Données PASEC Haïti
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45 + 12*niveau + rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42 + 11*niveau + rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48 + 10*niveau + rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+colnames(X_mat) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Y_mat) <- c("score_fr","score_math","score_eveil")
+
+# CANCOR
+res_base <- cancor(X_mat, Y_mat)
+res_cc   <- cc(X_mat, Y_mat)
+res_ext  <- comput(X_mat, Y_mat, res_cc)
+Rc <- res_base$cor
+s  <- length(Rc)
+
+# Scores canoniques standardisés
+Xc_std <- scale(X_mat)
+Yc_std <- scale(Y_mat)
+Xc_scores <- scale(X_mat, scale=FALSE) %*% res_base$xcoef[, 1:s]
+Yc_scores <- scale(Y_mat, scale=FALSE) %*% res_base$ycoef[, 1:s]
+colnames(Xc_scores) <- paste0("Xc", 1:s)
+colnames(Yc_scores) <- paste0("Yc", 1:s)
+
+# Coefficients de structure
+struct_x <- cor(Xc_std, Xc_scores)
+struct_y <- cor(Yc_std, Yc_scores)
+colnames(struct_x) <- paste0("Xc", 1:s)
+colnames(struct_y) <- paste0("Yc", 1:s)
+
+# Coefficients croisés
+cross_x <- cor(Xc_std, Yc_scores)
+cross_y <- cor(Yc_std, Xc_scores)
+colnames(cross_x) <- paste0("Yc", 1:s)
+colnames(cross_y) <- paste0("Xc", 1:s)
+```
+
+La **structure canonique** — ou **coefficients de structure** (*structure
+coefficients* ou *loadings* en anglais) — est l'outil d'interprétation
+le plus important de la CANCOR. Contrairement aux coefficients canoniques
+(qui mesurent des contributions partielles, sensibles à la multicolinéarité),
+les coefficients de structure mesurent des **corrélations simples** entre
+les variables originales et les variables canoniques — plus stables et
+plus interprétables.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📈 Analyse → 🏗️ Structure canonique** affiche les
+coefficients de structure et les coefficients croisés pour chaque
+ensemble, ainsi qu'une heatmap permettant de visualiser la structure
+globale. La règle de coupure $|r| \geq 0.30$ est rappelée dans le
+guide d'interprétation (bouton ℹ️).
+:::
+
+## Définition et calcul
+
+### Coefficients de structure
+
+Les **coefficients de structure** sont les corrélations entre les
+variables originales et les variables canoniques :
+
+$$r_{X_j, Xc_k} = r(X_j, Xc_k) \quad \text{pour } j = 1, \ldots, p \text{ et } k = 1, \ldots, s$$
+
+$$r_{Y_j, Yc_k} = r(Y_j, Yc_k) \quad \text{pour } j = 1, \ldots, q \text{ et } k = 1, \ldots, s$$
+
+Il s'agit simplement de **corrélations de Pearson** entre les variables
+originales (standardisées) et les scores canoniques — un calcul très
+simple qui ne souffre pas des problèmes de multicolinéarité qui
+affectent les coefficients canoniques.
+
+```{r calcul-structure}
+#| echo: true
+#| code-fold: false
+
+# Coefficients de structure — Ensemble X
+# r(X_j, Xc_k) = corrélation entre variable X_j et score Xc_k
+struct_x <- cor(scale(X_mat), Xc_scores)
+colnames(struct_x) <- paste0("Xc", 1:s)
+
+cat("Coefficients de structure — Ensemble X :\n")
+print(round(struct_x, 4))
+
+# Coefficients de structure — Ensemble Y
+struct_y <- cor(scale(Y_mat), Yc_scores)
+colnames(struct_y) <- paste0("Yc", 1:s)
+
+cat("\nCoefficients de structure — Ensemble Y :\n")
+print(round(struct_y, 4))
+```
+
+### Coefficients croisés
+
+Les **coefficients croisés** (*cross-structure coefficients* en anglais)
+mesurent les corrélations entre les variables d'un ensemble et les
+variables canoniques de **l'autre** ensemble :
+
+$$r_{X_j, Yc_k} = r(X_j, Yc_k) \quad \text{(variables X corrélées avec les variables canoniques de Y)}$$
+
+$$r_{Y_j, Xc_k} = r(Y_j, Xc_k) \quad \text{(variables Y corrélées avec les variables canoniques de X)}$$
+
+Il existe une relation simple entre coefficients de structure et
+coefficients croisés :
+
+$$r_{X_j, Yc_k} = r_{X_j, Xc_k} \times Rc_k$$
+
+```{r calcul-croises}
+#| echo: true
+#| code-fold: true
+
+# Coefficients croisés — X corrélé avec variables canoniques de Y
+cross_x <- cor(scale(X_mat), Yc_scores)
+colnames(cross_x) <- paste0("Yc", 1:s)
+
+cat("Coefficients croisés — r(Xⱼ, Ycₖ) :\n")
+print(round(cross_x, 4))
+
+# Vérification de la relation r_croisé = r_structure × Rc_k
+cat("\nVérification : r(Xⱼ, Ycₖ) = r(Xⱼ, Xcₖ) × Rcₖ\n")
+cat(sprintf("  r(statut_eco, Yc₁) = %.4f\n", cross_x["statut_eco","Yc1"]))
+cat(sprintf("  r(statut_eco, Xc₁) × Rc₁ = %.4f × %.4f = %.4f\n",
+            struct_x["statut_eco","Xc1"], Rc[1],
+            struct_x["statut_eco","Xc1"] * Rc[1]))
+```
+
+::: {.callout-warning title="⚠️ Coefficients croisés — intérêt limité"}
+
+Comme le soulignent Barcikowski & Stevens (1975), les coefficients
+croisés présentent peu d'intérêt **pour l'interprétation directe**
+des dimensions canoniques. Étant simplement le produit des coefficients
+de structure par $Rc_k$, ils apportent peu d'information supplémentaire.
+
+Ils sont cependant utiles pour le calcul des **coefficients de
+redondance** (chapitre suivant).
+:::
+
+## Présentation en tableaux
+
+```{r}
+#| label: tbl-tableau-structure-x
+#| tbl-cap: "Coefficients de structure — Ensemble X (PASEC Haïti)"
+#| echo: false
+
+df_sx <- as.data.frame(round(struct_x, 4))
+df_sx <- cbind(Variable=rownames(df_sx), df_sx)
+
+kable(df_sx,
+      
+      booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  # Mettre en évidence les valeurs >= 0.30
+  column_spec(2,
+    color=ifelse(abs(struct_x[,1]) >= 0.30, "NavyBlue", "gray50"),
+    bold=ifelse(abs(struct_x[,1]) >= 0.30, TRUE, FALSE)) |>
+  column_spec(3,
+    color=ifelse(abs(struct_x[,2]) >= 0.30, "NavyBlue", "gray50"),
+    bold=ifelse(abs(struct_x[,2]) >= 0.30, TRUE, FALSE))
+```
+
+```{r}
+#| label: tbl-tableau-structure-y
+#| tbl-cap: "Coefficients de structure — Ensemble Y (PASEC Haïti)"
+#| echo: false
+
+df_sy <- as.data.frame(round(struct_y, 4))
+df_sy <- cbind(Variable=rownames(df_sy), df_sy)
+
+kable(df_sy,
+      
+      booktabs=TRUE, row.names=FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(2,
+    color=ifelse(abs(struct_y[,1]) >= 0.30, "ForestGreen", "black"),
+    bold=ifelse(abs(struct_y[,1]) >= 0.30, TRUE, FALSE))
+```
+
+## Règles d'interprétation
+
+### La règle de coupure
+
+La règle de coupure la plus utilisée pour les coefficients de structure
+est issue des travaux de Comrey (1973) :
+
+```{r}
+#| label: tbl-tableau-coupure
+#| tbl-cap: "Règles de coupure pour les coefficients de structure (Comrey, 1973)"
+#| echo: false
+df_coup <- data.frame(
+  Seuil    = c("|r| < 0.30", "0.30 ≤ |r| < 0.45",
+               "0.45 ≤ |r| < 0.55", "0.55 ≤ |r| < 0.71", "|r| ≥ 0.71"),
+  r2       = c("< 0.09", "0.09 – 0.20", "0.20 – 0.30",
+               "0.30 – 0.50", "≥ 0.50"),
+  Interpret = c("Négligeable — variable non représentée",
+                "Substantiel — contribution modérée",
+                "Important — contribution notable",
+                "Fort — variable bien représentée",
+                "Très fort — variable dominante"),
+  Variance  = c("< 9%", "9 – 20%", "20 – 30%", "30 – 50%", "≥ 50%"))
+kable(df_coup,
+      col.names=c("$|r|$ de structure","$r^2$","Interprétation",
+                  "Variance commune"),
+      
+      booktabs=TRUE,
+      escape = FALSE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  row_spec(1, bold=FALSE) |>
+  row_spec(2:3, background="#f0f7ee") |>
+  row_spec(4:5, background="#d4edda", bold=TRUE) |>
+  column_spec(1:2, monospace=TRUE)
+```
+
+### Le signe des coefficients de structure
+
+Le **signe** d'un coefficient de structure indique la **direction** de
+la relation entre la variable et la dimension canonique :
+
+- **Signe positif** : des valeurs élevées de $X_j$ sont associées à
+  des valeurs élevées de $Xc_k$ — la variable contribue positivement
+  à cette dimension
+- **Signe négatif** : des valeurs élevées de $X_j$ sont associées à
+  des valeurs faibles de $Xc_k$ — la variable contribue négativement
+
+::: {.callout-important title="📌 Interpréter le signe avec précaution"}
+
+Le signe d'une variable canonique est **arbitraire** — on pourrait
+multiplier tous les coefficients et les scores par −1 sans changer
+la corrélation canonique. Ce qui compte, c'est la **cohérence des
+signes entre variables** sur la même dimension :
+
+- Des variables de même signe varient dans le **même sens** sur cette dimension
+- Des variables de signes opposés varient en **sens contraire**
+
+C'est cette structure de signes qui donne le sens substantiel de la
+dimension canonique.
+:::
+
+## Visualisation — Heatmap des coefficients de structure
+
+La **heatmap** est la représentation graphique la plus efficace pour
+visualiser la structure canonique complète :
+
+```{r fig-heatmap}
+#| echo: false
+#| fig-cap: "Heatmap des coefficients de structure — PASEC Haïti. Les valeurs en bleu foncé indiquent des corrélations positives fortes ; en orange foncé, des corrélations négatives."
+#| fig-height: 5.5
+
+# Préparer les données pour la heatmap
+df_sx_long <- as.data.frame(struct_x) |>
+  rownames_to_column("Variable") |>
+  pivot_longer(-Variable, names_to="Dim", values_to="r") |>
+  mutate(Ensemble="X")
+
+df_sy_long <- as.data.frame(struct_y) |>
+  rownames_to_column("Variable") |>
+  pivot_longer(-Variable, names_to="Dim", values_to="r") |>
+  mutate(Ensemble="Y",
+         Dim=gsub("Yc","Xc",Dim))  # Aligner les noms de dim
+
+df_all <- bind_rows(df_sx_long, df_sy_long)
+df_all$Dim <- factor(df_all$Dim,
+                     levels=paste0("Xc", 1:s),
+                     labels=paste0("Dim ", 1:s))
+
+ggplot(df_all, aes(x=Dim, y=Variable, fill=r)) +
+  geom_tile(color="white", linewidth=0.8) +
+  geom_text(aes(label=round(r, 2),
+                color=abs(r) >= 0.30),
+            size=3.5, fontface="bold") +
+  scale_fill_gradient2(
+    low="#DD8452", mid="white", high="#4C72B0",
+    midpoint=0, limits=c(-1, 1), name="r") +
+  scale_color_manual(values=c("FALSE"="gray60","TRUE"="black"),
+                     guide="none") +
+  geom_rect(aes(xmin=as.numeric(Dim)-0.5,
+                xmax=as.numeric(Dim)+0.5,
+                ymin=as.numeric(factor(Variable))-0.5,
+                ymax=as.numeric(factor(Variable))+0.5),
+            fill=NA,
+            color=ifelse(abs(df_all$r) >= 0.30, "black", NA),
+            linewidth=0.5) +
+  facet_wrap(~Ensemble, scales="free_y", ncol=2) +
+  labs(title="Coefficients de structure — PASEC Haïti",
+       subtitle="Cases encadrées : |r| ≥ 0.30 (seuil de Comrey)",
+       x=NULL, y=NULL) +
+  theme_minimal(base_size=12) +
+  theme(strip.text=element_text(face="bold", size=12),
+        legend.position="right")
+```
+
+### Lecture de la heatmap
+
+Pour interpréter la heatmap :
+
+1. **Par colonne** (dimension) : identifier les variables avec les
+   couleurs les plus intenses (cases encadrées) — ce sont les variables
+   définissant cette dimension
+2. **Par ligne** (variable) : identifier sur quelle(s) dimension(s)
+   la variable est bien représentée
+3. **Cohérence des signes** : les variables bleues et oranges sur la
+   même colonne ont des relations inverses sur cette dimension
+
+## Comparaison coefficients vs structure canonique
+
+### Différences fondamentales
+
+```{r}
+#| label: tbl-tableau-comparaison
+#| tbl-cap: "Comparaison : coefficients canoniques vs coefficients de structure"
+#| echo: false
+df_comp <- data.frame(
+  Aspect = c(
+    "Nature mathématique",
+    "Formule",
+    "Valeurs possibles",
+    "Sensibilité à la multicolinéarité",
+    "Stabilité inter-échantillons",
+    "Interprétation",
+    "Usage recommandé"),
+  Coefficients = c(
+    "Poids dans la combinaison linéaire (comme β)",
+    "Vecteurs propres de M = R⁻¹xx Rxy R⁻¹yy Ryx",
+    "Quelconques — peuvent dépasser ±1",
+    "Très sensible — instable si Rxx mal conditionnée",
+    "Faible avec petit N ou multicolinéarité",
+    "Contribution partielle — difficile si multicolinéarité",
+    "Calcul des scores ; identification préliminaire"),
+  Structure = c(
+    "Corrélation simple entre variable et variable canonique",
+    "r(Xj, Xc.k) — corrélation de Pearson",
+    "Entre −1 et 1 (comme toute corrélation)",
+    "Peu sensible — basée sur des corrélations simples",
+    "Bonne — plus stable que les coefficients",
+    "Contribution totale — directe et interprétable",
+    "Interprétation substantielle — recommandé par Timm"))
+nom_coef <- if (knitr::is_latex_output()) {
+  "Coefficients canoniques ($a^*_{kj}$)"
+} else {
+  "Coefficients canoniques (a*kj)"
+}
+
+nom_structure <- if (knitr::is_latex_output()) {
+  "Coefficients de structure ($r(X_j, Xc_k)$)"
+} else {
+  "Coefficients de structure (r(Xj, Xck))"
+}
+
+knitr::kable(
+  df_comp,
+  col.names = c(
+    "Aspect",
+    nom_coef,
+    nom_structure
+  ),
+  escape = FALSE,
+  booktabs = TRUE
+) |>
+  kableExtra::kable_styling(
+    latex_options = "hold_position"
+  ) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=10) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(3, background="#f0f7ee")
+```
+
+### Quand les deux concordent — et quand ils divergent
+
+```{r}
+#| label: tbl-concordance-x
+#| tbl-cap: "Coefficients standardisés vs de structure — Dimension 1 (PASEC Haïti)"
+#| code-fold: true
+
+sdX <- apply(X_mat, 2, sd)
+coef_x_std <- diag(sdX) %*% res_base$xcoef[, 1:s, drop = FALSE]
+rownames(coef_x_std) <- colnames(X_mat)
+
+comp <- data.frame(
+  Variable    = colnames(X_mat),
+  `Coef. std` = round(coef_x_std[, 1], 4),
+  `Struct. r` = round(struct_x[, 1], 4),
+  check.names = FALSE)
+comp$Concordance <- ifelse(sign(comp$`Coef. std`) == sign(comp$`Struct. r`), "Concordant",
+                    ifelse(abs(comp$`Coef. std`) < 0.05, "Négligeable", "Divergent"))
+
+kbl(comp, booktabs = TRUE, row.names = FALSE) |>
+  kable_styling(full_width = FALSE)
+```
+
+Une divergence de signe signale une possible suppression ou multicolinéarité ; dans ce cas, on privilégie les coefficients de structure.
+
+## Stabilité des coefficients de structure
+
+### Comparaison de la stabilité par bootstrap
+
+```{r stabilite-bootstrap}
+#| echo: true
+#| code-fold: true
+
+set.seed(456)
+B <- 100
+
+struct_boot <- matrix(NA, B, ncol(X_mat))
+coef_boot   <- matrix(NA, B, ncol(X_mat))
+
+for (b in 1:B) {
+  idx    <- sample(N, N, replace=TRUE)
+  X_b    <- X_mat[idx, ]
+  Y_b    <- Y_mat[idx, ]
+  res_b  <- cancor(X_b, Y_b)
+  # Scores
+  Xc_b   <- scale(X_b, scale=FALSE) %*% res_b$xcoef[, 1]
+  # Coefficients de structure
+  struct_boot[b, ] <- cor(scale(X_b), Xc_b)
+  # Coefficients standardisés
+  sdX_b  <- apply(X_b, 2, sd)
+  coef_boot[b, ] <- diag(sdX_b) %*% res_b$xcoef[, 1, drop=FALSE]
+}
+colnames(struct_boot) <- colnames(coef_boot) <- colnames(X_mat)
+
+cat("Stabilité bootstrap (B=100) — Dimension 1\n\n")
+cat(sprintf("  %-14s  %8s  %8s  %8s  %8s\n",
+            "Variable","ET struct.","ET coef.","Ratio","Verdict"))
+cat("  ────────────────────────────────────────────────────\n")
+for (j in 1:ncol(X_mat)) {
+  et_s <- sd(struct_boot[, j])
+  et_c <- sd(coef_boot[, j])
+  ratio <- et_c / max(et_s, 0.001)
+  verdict <- ifelse(ratio > 3, "Coef. instable ⚠",
+             ifelse(ratio > 1.5, "Coef. + variable", "Similaire"))
+  cat(sprintf("  %-14s  %8.4f  %8.4f  %8.1f  %s\n",
+              colnames(X_mat)[j], et_s, et_c, ratio, verdict))
+}
+cat("\n  ET = Écart-type bootstrap | Ratio = ET(coef)/ET(struct)\n")
+cat("  Un ratio > 2 indique que les coefficients sont\n")
+cat("  nettement plus instables que les coefficients de structure.\n")
+```
+
+```{r fig-stabilite}
+#| echo: false
+#| fig-cap: "Variabilité bootstrap des coefficients de structure vs coefficients canoniques standardisés — Dimension 1"
+#| fig-height: 5
+
+df_sb <- data.frame(struct_boot) |>
+  pivot_longer(everything(), names_to="Variable", values_to="val") |>
+  mutate(Type="Coefficient de structure")
+
+df_cb <- data.frame(coef_boot) |>
+  pivot_longer(everything(), names_to="Variable", values_to="val") |>
+  mutate(Type="Coefficient standardisé")
+
+df_all_b <- bind_rows(df_sb, df_cb)
+
+# Valeurs observées
+obs_struct <- struct_x[, 1]
+obs_coef   <- coef_x_std[, 1]
+df_obs <- data.frame(
+  Variable = rep(colnames(X_mat), 2),
+  val      = c(obs_struct, obs_coef),
+  Type     = rep(c("Coefficient de structure",
+                   "Coefficient standardisé"), each=ncol(X_mat)))
+
+ggplot(df_all_b, aes(x=Variable, y=val, fill=Type)) +
+  geom_boxplot(alpha=0.7, outlier.size=0.5) +
+  geom_point(data=df_obs, aes(x=Variable, y=val, color=Type),
+             size=3, shape=18) +
+  scale_fill_manual(values=c("Coefficient de structure"="#4C72B0",
+                              "Coefficient standardisé"="#DD8452")) +
+  scale_color_manual(values=c("Coefficient de structure"="#1a3d6b",
+                               "Coefficient standardisé"="#8B4500")) +
+  geom_hline(yintercept=0, linetype="dashed", color="gray50") +
+  labs(title="Stabilité bootstrap — Coefficients de structure vs standardisés",
+       subtitle="Boîtes = distribution bootstrap | Losanges = valeur observée",
+       x=NULL, y="Valeur du coefficient",
+       fill=NULL, color=NULL) +
+  theme_minimal(base_size=11) +
+  theme(legend.position="bottom",
+        axis.text.x=element_text(angle=30, hjust=1))
+```
+
+## Application complète — PASEC Haïti
+
+### Interprétation de la structure canonique
+
+```{r interpretation-structure}
+#| echo: true
+#| code-fold: true
+
+cat("STRUCTURE CANONIQUE — PASEC HAÏTI\n")
+cat("═══════════════════════════════════════════════════════════\n\n")
+
+for (k in 1:s) {
+  cat(sprintf("DIMENSION %d (Rc%d = %.3f, Rc%d² = %.3f)\n",
+              k, k, Rc[k], k, Rc[k]^2))
+  cat("───────────────────────────────────────────────────────────\n")
+
+  # Coefficients de structure X
+  sx_k <- struct_x[, k]
+  dom_x <- names(sx_k)[abs(sx_k) >= 0.30]
+  cat(sprintf("  Ensemble X — variables avec |r| ≥ 0.30 :\n"))
+  if (length(dom_x) > 0) {
+    for (v in names(sort(abs(sx_k[dom_x]), decreasing=TRUE))) {
+      cat(sprintf("    %-14s : r = %+.3f  [r² = %.3f]\n",
+                  v, sx_k[v], sx_k[v]^2))
+    }
+  } else {
+    v_max <- names(which.max(abs(sx_k)))
+    cat(sprintf("    Aucune ≥ 0.30 (max : %s, r = %.3f)\n",
+                v_max, sx_k[v_max]))
+  }
+
+  # Coefficients de structure Y
+  sy_k <- struct_y[, k]
+  dom_y <- names(sy_k)[abs(sy_k) >= 0.30]
+  cat(sprintf("  Ensemble Y — variables avec |r| ≥ 0.30 :\n"))
+  if (length(dom_y) > 0) {
+    for (v in names(sort(abs(sy_k[dom_y]), decreasing=TRUE))) {
+      cat(sprintf("    %-14s : r = %+.3f  [r² = %.3f]\n",
+                  v, sy_k[v], sy_k[v]^2))
+    }
+  } else {
+    v_max <- names(which.max(abs(sy_k)))
+    cat(sprintf("    Aucune ≥ 0.30 (max : %s, r = %.3f)\n",
+                v_max, sy_k[v_max]))
+  }
+  cat("\n")
+}
+```
+
+### Interprétation substantielle
+
+En se basant sur la structure canonique plutôt que sur les seuls
+coefficients, on peut formuler une interprétation plus robuste des
+dimensions canoniques :
+
+::: {.callout-note title="📊 Interprétation — Dimension 1 (PASEC Haïti)"}
+
+La **première dimension canonique** met en relation :
+
+- **Côté X** : les variables `statut_eco` et `ressources` (coefficients
+  de structure positifs et élevés) et `redouble` (coefficient négatif) —
+  représentant le **capital socioéducatif** de l'élève et de son
+  environnement scolaire
+- **Côté Y** : les trois scores scolaires `score_fr`, `score_math` et
+  `score_eveil` (tous positifs et élevés) — représentant la **réussite
+  scolaire globale**
+
+**Interprétation** : Les élèves issus de familles avec un statut
+socioéconomique élevé, fréquentant des écoles bien dotées en ressources
+et n'ayant pas redoublé, tendent à obtenir de meilleurs scores dans
+toutes les matières. Cette dimension capte l'effet du **capital
+socioéducatif global** sur la réussite scolaire.
+:::
+
+## Résumé du chapitre
+
+Ce chapitre a couvert la structure canonique en détail :
+
+1. **Définition** : $r(X_j, Xc_k)$ — corrélation simple entre variable
+   originale et variable canonique
+
+2. **Calcul** : simple corrélation de Pearson entre variables
+   standardisées et scores canoniques
+
+3. **Coefficients croisés** : $r(X_j, Yc_k) = r(X_j, Xc_k) \times Rc_k$
+   — peu d'intérêt interprétatif direct
+
+4. **Règle de coupure** de Comrey : $|r| \geq 0.30$ pour une contribution
+   substantielle ; $|r| \geq 0.71$ pour une variable dominante
+
+5. **Heatmap** : outil de visualisation idéal — couleur = intensité
+   et direction, encadrement = variables significatives
+
+6. **Avantages sur les coefficients** : moins sensibles à la
+   multicolinéarité, plus stables inter-échantillons, plus faciles
+   à interpréter
+
+7. **Recommandation** : utiliser les coefficients pour identifier les
+   candidats, **confirmer et interpréter avec la structure canonique**
+
+8. **Application PASEC** : la dimension 1 met en évidence le lien
+   entre capital socioéducatif et réussite scolaire globale
+
+## Références du chapitre
+
+Barcikowski, R.S., & Stevens, J.P. (1975). A Monte Carlo study of the
+stability of canonical correlations, canonical weights and canonical
+variate-variable correlations. *Multivariate Behavioral Research*,
+10(3), 353–364.
+
+Comrey, A.L. (1973). *A first course in factor analysis*. Academic Press.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.
+
+Thompson, B. (1984). *Canonical correlation analysis: Uses and
+interpretation*. Sage.

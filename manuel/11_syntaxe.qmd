@@ -1,0 +1,731 @@
+# Syntaxe R et Stata {#sec-syntaxe}
+
+```{r setup-ch11}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+
+# Données PASEC Haïti pour les exemples
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45+12*niveau+rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42+11*niveau+rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48+10*niveau+rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+```
+
+Ce chapitre présente la syntaxe complète pour effectuer une CANCOR
+avec **R** et **Stata**. Pour chaque logiciel, nous couvrons l'analyse
+de base, les options avancées et la production de graphiques, en nous
+appuyant sur les données PASEC Haïti utilisées tout au long du manuel.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **💻 Syntaxe** génère automatiquement la syntaxe R ou Stata
+adaptée à vos paramètres actuels (source de données, type de variables,
+cas détecté). Vous pouvez télécharger le script généré directement.
+:::
+
+## R — Analyse canonique complète
+
+### Packages nécessaires
+
+```{r r-packages}
+#| echo: true
+#| eval: false
+
+# Packages de base
+install.packages(c("CCA",      # Analyse canonique complète
+                   "CCP",      # Tests de signification
+                   "heplots",  # Données Rohwer et graphiques HE
+                   "ggplot2",  # Graphiques
+                   "tidyverse" # Manipulation de données
+                   ))
+
+# Chargement
+library(CCA)
+library(CCP)
+library(ggplot2)
+library(tidyverse)
+```
+
+### Étape 1 — Préparation des données
+
+```{r r-step1}
+#| echo: true
+#| eval: true
+
+# Charger les données (exemple : fichier CSV)
+# pasec <- read.csv("pasec_haiti.csv")
+
+# Séparer les deux ensembles de variables
+X <- as.matrix(pasec[, c("age","redouble","prescolaire",
+                          "statut_eco","ressources")])
+Y <- as.matrix(pasec[, c("score_fr","score_math","score_eveil")])
+
+cat(sprintf("N=%d  p=%d  q=%d  s=min(p,q)=%d\n",
+            nrow(X), ncol(X), ncol(Y), min(ncol(X),ncol(Y))))
+
+# Vérifier les conditions préliminaires
+cat("\nMatrice Rxx — valeurs propres :\n")
+print(round(eigen(cor(X))$values, 4))
+
+cat("\nDéterminant de Rxx :", round(det(cor(X)), 6),
+    ifelse(det(cor(X)) > 0.001, "✓", "⚠ Quasi-singulière"))
+```
+
+### Étape 2 — Analyse canonique de base avec cancor()
+
+```{r r-step2}
+#| echo: true
+#| eval: true
+
+# Analyse canonique — fonction de base
+res <- cancor(X, Y)
+
+# Corrélations canoniques
+cat("Corrélations canoniques Rc :\n")
+print(round(res$cor, 4))
+
+cat("\nRacines latentes Rc² :\n")
+print(round(res$cor^2, 4))
+
+# Coefficients canoniques bruts
+cat("\nCoefficients bruts X (aₖ) :\n")
+print(round(res$xcoef[, 1:min(ncol(X),ncol(Y))], 4))
+
+cat("\nCoefficients bruts Y (bₖ) :\n")
+print(round(res$ycoef[, 1:min(ncol(X),ncol(Y))], 4))
+```
+
+### Étape 3 — Analyse complète avec CCA::cc()
+
+```{r r-step3}
+#| echo: true
+#| eval: true
+
+# Analyse complète — package CCA
+res_cca <- cc(X, Y)
+
+# Calcul des éléments supplémentaires
+res_ext <- comput(X, Y, res_cca)
+
+# Coefficients de structure (loadings)
+cat("Coefficients de structure X [r(Xⱼ, Xcₖ)] :\n")
+print(round(res_ext$corr.X.xscores, 4))
+
+cat("\nCoefficients de structure Y [r(Yⱼ, Ycₖ)] :\n")
+print(round(res_ext$corr.Y.yscores, 4))
+
+cat("\nCoefficients croisés X→Y [r(Xⱼ, Ycₖ)] :\n")
+print(round(res_ext$corr.X.yscores, 4))
+```
+
+### Étape 4 — Tests de signification avec CCP
+
+```{r r-step4}
+#| echo: true
+#| eval: true
+
+Rc <- res$cor
+N  <- nrow(X); p <- ncol(X); q <- ncol(Y)
+
+# Test de Wilks Lambda (séquentiel)
+cat("Tests de Wilks Λ séquentiels :\n")
+res_wilks <- p.asym(Rc, N, p, q, tstat="Wilks")
+print(res_wilks)
+
+# Les 4 critères multivariés
+cat("\n── Pillai-Bartlett ──────────────────\n")
+print(p.asym(Rc, N, p, q, tstat="Pillai"))
+
+cat("\n── Hotelling-Lawley ─────────────────\n")
+print(p.asym(Rc, N, p, q, tstat="Hotelling"))
+
+cat("\n── Roy ──────────────────────────────\n")
+print(p.asym(Rc, N, p, q, tstat="Roy"))
+```
+
+### Étape 5 — Coefficients standardisés
+
+```{r r-step5}
+#| echo: true
+#| eval: true
+
+s   <- min(p, q)
+sdX <- apply(X, 2, sd)
+sdY <- apply(Y, 2, sd)
+
+# Coefficients standardisés
+coef_x_std <- diag(sdX) %*% res$xcoef[, 1:s, drop=FALSE]
+coef_y_std <- diag(sdY) %*% res$ycoef[, 1:s, drop=FALSE]
+rownames(coef_x_std) <- colnames(X)
+rownames(coef_y_std) <- colnames(Y)
+colnames(coef_x_std) <- paste0("Xc", 1:s)
+colnames(coef_y_std) <- paste0("Yc", 1:s)
+
+cat("Coefficients standardisés X (a*_k) :\n")
+print(round(coef_x_std, 4))
+
+cat("\nCoefficients standardisés Y (b*_k) :\n")
+print(round(coef_y_std, 4))
+```
+
+### Étape 6 — Scores canoniques
+
+```{r r-step6}
+#| echo: true
+#| eval: true
+
+# Calcul des scores canoniques
+Xc_scores <- scale(X, scale=FALSE) %*% res$xcoef[, 1:s]
+Yc_scores <- scale(Y, scale=FALSE) %*% res$ycoef[, 1:s]
+colnames(Xc_scores) <- paste0("Xc", 1:s)
+colnames(Yc_scores) <- paste0("Yc", 1:s)
+
+cat("Scores canoniques — 5 premiers individus :\n")
+cat("\nEnsemble X :\n")
+print(round(head(Xc_scores, 5), 4))
+cat("\nEnsemble Y :\n")
+print(round(head(Yc_scores, 5), 4))
+
+# Vérification des corrélations
+cat("\nVérification r(Xcₖ, Ycₖ) = Rcₖ :\n")
+for (k in 1:s) {
+  cat(sprintf("  r(Xc%d, Yc%d) = %.4f  (Rc%d = %.4f)\n",
+              k, k, cor(Xc_scores[,k], Yc_scores[,k]), k, Rc[k]))
+}
+```
+
+### Étape 7 — Indices de redondance
+
+```{r r-step7}
+#| echo: true
+#| eval: true
+
+# Coefficients de structure
+struct_x <- cor(scale(X), Xc_scores)
+struct_y <- cor(scale(Y), Yc_scores)
+
+# Coefficients d'adéquacité
+ad_x <- colMeans(struct_x^2)
+ad_y <- colMeans(struct_y^2)
+
+# Coefficients de redondance
+rd_x <- ad_x * Rc^2
+rd_y <- ad_y * Rc^2
+
+cat("Tableau de redondance :\n\n")
+cat(sprintf("  %-8s  %6s  %8s  %8s  %8s  %8s\n",
+            "Dim","Rc²","Ad(X)","Rd(X|Y)","Ad(Y)","Rd(Y|X)"))
+cat("  ────────────────────────────────────────────\n")
+for (k in 1:s) {
+  cat(sprintf("  %-8s  %6.4f  %8.4f  %8.4f  %8.4f  %8.4f\n",
+              paste0("Xc",k), Rc[k]^2,
+              ad_x[k], rd_x[k], ad_y[k], rd_y[k]))
+}
+cat("  ────────────────────────────────────────────\n")
+cat(sprintf("  %-8s  %6s  %8.4f  %8.4f  %8.4f  %8.4f\n",
+            "Total","",
+            sum(ad_x), sum(rd_x), sum(ad_y), sum(rd_y)))
+cat(sprintf("\n  Stewart-Love SL(Y|X) = %.4f (%.1f%%)\n",
+            sum(rd_y), sum(rd_y)*100))
+```
+
+### Étape 8 — Test de permutation
+
+```{r r-step8}
+#| echo: true
+#| eval: false
+#| code-fold: false
+
+# Test de permutation via CCP
+# (peut prendre quelques secondes selon le nombre de permutations)
+res_perm <- p.perm(X, Y,
+                   nboot = 9999,      # nombre de permutations
+                   rhostart = 1,      # toutes les dimensions
+                   type = "Wilks")    # critère de Wilks
+
+cat("Test de permutation (9999 permutations) :\n")
+cat(sprintf("  Wilks Λ observé = %.4f\n", res_perm$stat0))
+cat(sprintf("  p-value         = %.4f\n", res_perm$p.value))
+```
+
+### Étape 9 — Graphiques
+
+```{r r-step9}
+#| echo: true
+#| eval: true
+#| fig-height: 4.5
+#| fig-cap: "Scores canoniques Xc₁ vs Yc₁ — PASEC Haïti"
+
+# Graphique des scores canoniques
+df_uv <- data.frame(Xc1=Xc_scores[,1], Yc1=Yc_scores[,1])
+
+ggplot(df_uv, aes(x=Xc1, y=Yc1)) +
+  geom_point(alpha=0.5, color="#4C72B0", size=2) +
+  geom_smooth(method="lm", se=TRUE,
+              color="#DD8452", fill="#DD8452", alpha=0.2) +
+  geom_hline(yintercept=0, linetype="dashed", color="gray70") +
+  geom_vline(xintercept=0, linetype="dashed", color="gray70") +
+  annotate("text", x=min(df_uv$Xc1)*0.9, y=max(df_uv$Yc1)*0.9,
+           label=sprintf("Rc₁ = %.3f", Rc[1]),
+           size=5, fontface="bold", color="#C44E52") +
+  labs(title="Scores canoniques Xc₁ vs Yc₁",
+       x="Xc₁ (facteurs élève/école)",
+       y="Yc₁ (rendement scolaire)") +
+  theme_minimal(base_size=12)
+```
+
+```{r r-biplot}
+#| echo: true
+#| eval: true
+#| fig-height: 5.5
+#| fig-cap: "Biplot canonique — Dimensions 1 et 2"
+
+# Biplot canonique
+lx <- struct_x[, 1:min(2,s), drop=FALSE]
+ly <- struct_y[, 1:min(2,s), drop=FALSE]
+df_arr <- rbind(
+  data.frame(V1=lx[,1], V2=if(ncol(lx)>1) lx[,2] else 0,
+             var=rownames(lx), ens="X"),
+  data.frame(V1=ly[,1], V2=if(ncol(ly)>1) ly[,2] else 0,
+             var=rownames(ly), ens="Y"))
+sc <- 0.7 / max(abs(c(lx, ly)))
+
+ggplot() +
+  geom_point(data=as.data.frame(Xc_scores),
+             aes(x=Xc1, y=if(s>1) Xc2 else 0),
+             alpha=0.3, size=1.5, color="gray60") +
+  geom_hline(yintercept=0, color="gray80") +
+  geom_vline(xintercept=0, color="gray80") +
+  geom_segment(data=df_arr,
+               aes(x=0, y=0, xend=V1*sc, yend=V2*sc, color=ens),
+               arrow=arrow(length=unit(0.2,"cm"), type="closed"),
+               linewidth=1) +
+  geom_label(data=df_arr,
+             aes(x=V1*sc*1.12, y=V2*sc*1.12,
+                 label=var, color=ens),
+             size=3.5, fill="white", label.size=0.2) +
+  scale_color_manual(values=c(X="#4C72B0", Y="#DD8452"),
+                     name=NULL) +
+  labs(title="Biplot canonique — Dim 1 × Dim 2",
+       x="Dimension 1", y="Dimension 2") +
+  coord_equal() +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+### Script R complet
+
+```{r r-script-complet}
+#| echo: true
+#| eval: false
+
+# ============================================================
+# CANCOR — Script complet
+# ============================================================
+
+library(CCA); library(CCP); library(ggplot2); library(tidyverse)
+
+# 1. Chargement des données
+pasec <- read.csv("pasec_haiti.csv")
+X <- as.matrix(pasec[, c("age","redouble","prescolaire",
+                          "statut_eco","ressources")])
+Y <- as.matrix(pasec[, c("score_fr","score_math","score_eveil")])
+
+# 2. Analyse canonique
+res     <- cancor(X, Y)
+res_cca <- cc(X, Y)
+res_ext <- comput(X, Y, res_cca)
+
+# 3. Paramètres de base
+Rc <- res$cor; s <- length(Rc)
+N <- nrow(X);  p <- ncol(X); q <- ncol(Y)
+
+# 4. Tests de signification
+res_wilks <- p.asym(Rc, N, p, q, tstat="Wilks")
+res_perm  <- p.perm(X, Y, nboot=9999, rhostart=1, type="Wilks")
+
+# 5. Coefficients standardisés
+sdX <- apply(X,2,sd); sdY <- apply(Y,2,sd)
+coef_x_std <- diag(sdX) %*% res$xcoef[,1:s]
+coef_y_std <- diag(sdY) %*% res$ycoef[,1:s]
+
+# 6. Scores canoniques
+Xc <- scale(X, scale=FALSE) %*% res$xcoef[,1:s]
+Yc <- scale(Y, scale=FALSE) %*% res$ycoef[,1:s]
+
+# 7. Coefficients de structure
+sx <- cor(scale(X), Xc)
+sy <- cor(scale(Y), Yc)
+
+# 8. Redondance
+ad_x <- colMeans(sx^2); ad_y <- colMeans(sy^2)
+rd_x <- ad_x*Rc^2;      rd_y <- ad_y*Rc^2
+cat("Stewart-Love SL(Y|X) =", round(sum(rd_y), 4), "\n")
+
+# 9. Graphique des scores
+plot(Xc[,1], Yc[,1],
+     xlab="Xc1", ylab="Yc1",
+     main=sprintf("Scores canoniques (Rc1 = %.3f)", Rc[1]),
+     pch=19, col=adjustcolor("#4C72B0", 0.5))
+abline(lm(Yc[,1] ~ Xc[,1]), col="#DD8452", lwd=2)
+```
+
+## Stata — Analyse canonique complète
+
+### La commande `canon`
+
+Stata dispose d'une commande intégrée `canon` pour l'analyse canonique.
+Elle est plus limitée que les packages R mais suffisante pour une
+analyse standard.
+
+```stata
+* ============================================================
+* CANCOR avec Stata — Syntaxe complète
+* ============================================================
+
+* 1. Chargement des données
+import delimited "pasec_haiti.csv", clear varnames(1)
+* ou : use "pasec_haiti.dta", clear
+
+* 2. Description des données
+describe
+summarize age redouble prescolaire statut_eco ressources ///
+          score_fr score_math score_eveil
+```
+
+### Analyse canonique de base
+
+```stata
+* 3. Analyse canonique principale
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil)
+```
+
+**Sortie produite :**
+
+```stata
+Canonical correlation analysis                 Number of obs =     200
+
+                           Raw coefficients for the first variable set
+  
+               |     e1           e2           e3
+  -------------+------------------------------------------
+          age  |  ...
+     redouble  |  ...
+  prescolaire  |  ...
+   statut_eco  |  ...
+   ressources  |  ...
+
+Canonical correlations:
+  1.  Rc1 = ...
+  2.  Rc2 = ...
+  3.  Rc3 = ...
+```
+
+### Options importantes de canon
+
+```stata
+* Corrélations canoniques + tests de Wilks Lambda
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), test
+
+* Coefficients standardisés
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), stdcoef
+
+* Coefficients de structure (loadings)
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), lcoef
+
+* Tout en une seule commande
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), ///
+      test stdcoef lcoef notable
+```
+
+### Tests de signification dans Stata
+
+```stata
+* Tests séquentiels de Wilks Lambda
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), test
+
+* La sortie inclut automatiquement :
+* - Wilks Lambda pour chaque dimension
+* - F approx. et p-value
+* - Critères de Pillai, Hotelling, Roy (avec option manova)
+```
+
+### Scores canoniques dans Stata
+
+```stata
+* Calculer et sauvegarder les scores canoniques
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil)
+
+* Scores pour l'ensemble X (variables canoniques Xc)
+predict xc1 xc2 xc3, xscores
+
+* Scores pour l'ensemble Y (variables canoniques Yc)
+predict yc1 yc2 yc3, yscores
+
+* Vérification : corrélation entre Xc1 et Yc1 = Rc1
+correlate xc1 yc1
+```
+
+### Graphiques dans Stata
+
+```stata
+* Graphique des scores canoniques Xc1 vs Yc1
+scatter yc1 xc1, ///
+    title("Scores canoniques Xc1 vs Yc1") ///
+    xtitle("Xc1 (facteurs élève/école)") ///
+    ytitle("Yc1 (rendement scolaire)") ///
+    mcolor(navy%50) msymbol(circle)
+    
+* Avec droite de régression
+twoway (scatter yc1 xc1, mcolor(navy%50)) ///
+       (lfit yc1 xc1, lcolor(orange) lwidth(medium)), ///
+    title("Scores canoniques Xc1 vs Yc1") ///
+    legend(off)
+```
+
+### Indice de redondance dans Stata
+
+Stata ne calcule pas directement les indices de redondance. Voici
+comment les calculer manuellement :
+
+```stata
+* Après avoir obtenu les scores canoniques (xc1 xc2 xc3, yc1 yc2 yc3)
+* et les coefficients de structure avec option lcoef :
+
+* 1. Coefficients de structure au carré (manuels)
+* Exemple pour la dimension 1 :
+* Ad1(Y) = moyenne des r²(Yj, Yc1)
+
+* Corrélations des variables Y avec Yc1
+correlate score_fr score_math score_eveil yc1
+
+* Carré de chaque corrélation = r²(Yj, Yc1)
+* Ad1(Y) = moyenne de ces carrés
+
+* 2. Coefficient de redondance
+* Rd1(Y|X) = Ad1(Y) × Rc1²
+
+* 3. Calcul automatisé avec une boucle
+local s 3
+local Rc1 = [Rc1 extrait de la sortie canon]
+* ...
+```
+
+::: {.callout-tip title="💡 Conseil — Stata vs R pour la CANCOR"}
+
+| Critère | R | Stata |
+|---------|---|-------|
+| Analyse complète | ✅ Packages CCA/CCP | ⚠ Limité |
+| Indices de redondance | ✅ Calculables facilement | ⚠ Manuels |
+| Tests de permutation | ✅ `p.perm()` | ❌ Non disponible |
+| Graphiques | ✅ ggplot2 | ✅ twoway |
+| Facilité d'usage | Intermédiaire | Facile |
+| Reproductibilité | ✅ Scripts | ✅ Scripts .do |
+
+Pour une analyse canonique complète avec indices de redondance et tests
+de permutation, **R est recommandé**. Stata est utile pour une analyse
+rapide ou quand les données sont déjà dans Stata.
+:::
+
+### Script Stata complet
+
+```stata
+* ============================================================
+* CANCOR — Script Stata complet
+* ============================================================
+
+version 17
+clear all
+set more off
+
+* 1. Chargement
+import delimited "pasec_haiti.csv", clear varnames(1)
+
+* 2. Description
+describe
+summarize
+
+* 3. Analyse canonique complète
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), ///
+      test stdcoef lcoef
+
+* 4. Scores canoniques
+predict xc1 xc2 xc3, xscores
+predict yc1 yc2 yc3, yscores
+
+* 5. Vérification des corrélations canoniques
+pwcorr xc1 yc1, sig
+pwcorr xc2 yc2, sig
+pwcorr xc3 yc3, sig
+
+* 6. Graphique des scores Xc1 vs Yc1
+twoway (scatter yc1 xc1, ///
+            mcolor(navy%50) msymbol(circle) msize(small)) ///
+       (lfit yc1 xc1, lcolor(orange) lwidth(medthick)), ///
+    title("Scores canoniques - Dimension 1") ///
+    xtitle("Xc{subscript:1} (facteurs élève/école)") ///
+    ytitle("Yc{subscript:1} (rendement scolaire)") ///
+    legend(off) ///
+    note("Rc{subscript:1} = [valeur de la sortie canon]")
+graph export "biplot_dim1.png", replace
+
+* 7. Corrélations de structure (manuelles après lcoef)
+* Extraire les loadings de la sortie canon et calculer les r²
+
+* 8. Cas particuliers
+* -- Régression multiple (q=1) :
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr), test
+
+* -- Corrélation de Pearson (p=q=1) :
+canon (statut_eco) (score_fr), test
+
+* 9. Export des résultats
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), test stdcoef lcoef
+estimates store cancor_pasec
+
+* Sauvegarder
+log using "cancor_resultats.log", replace
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr score_math score_eveil), test stdcoef lcoef
+log close
+```
+
+## Adaptation aux cas particuliers
+
+### R — Cas particuliers
+
+```{r r-cas-particuliers}
+#| echo: true
+#| eval: false
+
+# ── Corrélation de Pearson (p=q=1) ──────────────────────────
+r_pearson <- cor.test(pasec$statut_eco, pasec$score_fr)
+# Vérification via CANCOR :
+res_pearson <- cancor(matrix(pasec$statut_eco),
+                      matrix(pasec$score_fr))
+# res_pearson$cor[1] = r_pearson$estimate
+
+# ── Régression multiple (q=1) ────────────────────────────────
+mod_reg <- lm(score_fr ~ age + redouble + prescolaire +
+                statut_eco + ressources, data=pasec)
+# Vérification : sqrt(summary(mod_reg)$r.squared) = Rc1
+
+# ── Régression logistique (q=1 dichotomique) ─────────────────
+pasec$reussite <- as.integer(pasec$score_fr >= 50)
+mod_logit <- glm(reussite ~ age + redouble + prescolaire +
+                   statut_eco + ressources,
+                 data=pasec, family=binomial)
+# R² de Cox-Snell ≈ Rc1²
+
+# ── AFD/MANOVA (Y = dummy groupes) ───────────────────────────
+pasec$niveau_ses <- cut(pasec$statut_eco,
+  breaks=quantile(pasec$statut_eco, c(0,1/3,2/3,1)),
+  labels=c("Faible","Moyen","Élevé"), include.lowest=TRUE)
+mod_manova <- manova(
+  cbind(score_fr, score_math, score_eveil) ~ niveau_ses,
+  data=pasec)
+summary(mod_manova, test="Wilks")
+# Wilks Lambda identique à la CANCOR avec dummy Y
+
+mod_lda <- MASS::lda(niveau_ses ~ age + redouble + prescolaire +
+                       statut_eco + ressources, data=pasec)
+```
+
+### Stata — Cas particuliers
+
+```stata
+* ── Corrélation de Pearson ──────────────────────────────────
+correlate statut_eco score_fr
+pwcorr statut_eco score_fr, sig
+* Équivalent CANCOR :
+canon (statut_eco) (score_fr), test
+
+* ── Régression multiple ──────────────────────────────────────
+regress score_fr age redouble prescolaire statut_eco ressources
+* R = sqrt(e(r2)) = Rc1 de CANCOR
+* Équivalent CANCOR :
+canon (age redouble prescolaire statut_eco ressources) ///
+      (score_fr), test
+
+* ── MANOVA (Wilks Lambda identique) ─────────────────────────
+* Créer variable de groupe
+xtile niveau_ses = statut_eco, nq(3)
+label define ses 1 "Faible" 2 "Moyen" 3 "Élevé"
+label values niveau_ses ses
+
+manova score_fr score_math score_eveil = i.niveau_ses
+* Wilks Lambda = celui de la CANCOR avec dummy Y
+
+* ── Analyse discriminante ────────────────────────────────────
+discrim lda score_fr score_math score_eveil, ///
+    group(niveau_ses) notable
+```
+
+## Résumé du chapitre
+
+Ce chapitre a présenté la syntaxe complète pour R et Stata :
+
+**R :**
+
+1. `cancor(X, Y)` — analyse de base (corrélations, coefficients)
+2. `CCA::cc()` + `comput()` — analyse complète avec coefficients de
+   structure et croisés
+3. `CCP::p.asym()` — 4 tests de signification (Wilks, Pillai,
+   Hotelling, Roy)
+4. `CCP::p.perm()` — test de permutation
+5. Calcul manuel des coefficients d'adéquacité et de redondance
+6. `ggplot2` — graphiques des scores et biplot
+
+**Stata :**
+
+1. `canon (X) (Y)` — analyse canonique de base
+2. Options : `test` (Wilks), `stdcoef` (standardisés), `lcoef` (structure)
+3. `predict xc* yc*, xscores yscores` — scores canoniques
+4. Calcul manuel des indices de redondance
+
+**Recommandation** : Pour une analyse complète avec indices de redondance
+et test de permutation, préférer **R**. Stata est approprié pour une
+analyse rapide ou quand les données sont déjà dans l'environnement Stata.
+
+## Références du chapitre
+
+Stata Corp. (2023). *Stata statistical software: Release 18*.
+StataCorp LLC.
+
+R Core Team (2024). *R: A language and environment for statistical
+computing*. R Foundation for Statistical Computing.
+
+González, I., Déjean, S., Martin, P.G.P., & Baccini, A. (2008).
+CCA: An R package to extend canonical correlation analysis.
+*Journal of Statistical Software*, 23(12), 1–14.
+
+Menzel, U. (2012). CCP: Significance tests for canonical
+correlation analysis. *R package version 1.1*.

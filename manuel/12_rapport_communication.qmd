@@ -1,0 +1,577 @@
+# Rapport et communication des résultats {#sec-rapport-communication}
+
+```{r setup-ch12}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+library(gridExtra)
+
+# Données PASEC Haïti
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45+12*niveau+rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42+11*niveau+rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48+10*niveau+rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+colnames(X_mat) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Y_mat) <- c("score_fr","score_math","score_eveil")
+
+# CANCOR complète
+res_base <- cancor(X_mat, Y_mat)
+Rc <- res_base$cor; s <- length(Rc)
+Xc_std    <- scale(X_mat); Yc_std <- scale(Y_mat)
+Xc_scores <- scale(X_mat, scale=FALSE) %*% res_base$xcoef[,1:s]
+Yc_scores <- scale(Y_mat, scale=FALSE) %*% res_base$ycoef[,1:s]
+colnames(Xc_scores) <- paste0("Xc",1:s)
+colnames(Yc_scores) <- paste0("Yc",1:s)
+struct_x  <- cor(Xc_std, Xc_scores)
+struct_y  <- cor(Yc_std, Yc_scores)
+colnames(struct_x) <- paste0("Xc",1:s)
+colnames(struct_y) <- paste0("Yc",1:s)
+sdX <- apply(X_mat,2,sd); sdY <- apply(Y_mat,2,sd)
+DX  <- diag(sdX); DY <- diag(sdY)
+coef_x_std <- DX %*% res_base$xcoef[,1:s]
+coef_y_std <- DY %*% res_base$ycoef[,1:s]
+rownames(coef_x_std) <- colnames(X_mat)
+rownames(coef_y_std) <- colnames(Y_mat)
+ad_x <- colMeans(struct_x^2); ad_y <- colMeans(struct_y^2)
+rd_x <- ad_x*Rc^2;            rd_y <- ad_y*Rc^2
+res_w <- p.asym(Rc, N, ncol(X_mat), ncol(Y_mat), tstat="Wilks")
+n_sig <- sum(res_w$p.value < 0.05)
+```
+
+Une analyse canonique rigoureuse mérite une communication tout aussi
+rigoureuse. Ce chapitre présente les conventions de reporting de la
+CANCOR dans un article scientifique ou un rapport de recherche, ainsi
+qu'un exemple complet de rapport pour les données PASEC Haïti.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📄 Rapport** génère automatiquement un rapport complet en
+format HTML ou Word, avec interprétations adaptées au cas détecté.
+Sélectionnez les sections à inclure et cliquez sur ⚙️ Générer.
+:::
+
+## Conventions de reporting
+
+### Ce qu'il faut toujours rapporter
+
+Les normes de reporting de la CANCOR (Thompson, 1984 ; Tabachnick &
+Fidell, 2019) recommandent d'inclure systématiquement :
+
+```{r}
+#| label: tbl-checklist-reporting
+#| tbl-cap: "Liste de vérification pour le reporting de la CANCOR"
+#| echo: false
+df_check <- data.frame(
+  Element = c(
+    "Taille d'échantillon N",
+    "Nombre de variables p et q",
+    "Toutes les corrélations canoniques Rcₖ",
+    "Toutes les racines latentes Rcₖ²",
+    "Tests de signification (au moins Wilks Λ)",
+    "Degrés de liberté et p-values",
+    "Nombre de dimensions retenues",
+    "Coefficients de structure (tous, pas seulement les significatifs)",
+    "Coefficients d'adéquacité Adₖ",
+    "Coefficients de redondance Rdₖ",
+    "Indice de Stewart-Love SL",
+    "Graphique des scores canoniques (au moins Dim 1)"),
+  Obligatoire = c(
+    "✅","✅","✅","✅","✅","✅","✅",
+    "✅","✅","✅","✅","⚡"),
+  Note = c(
+    "Condition de base",
+    "Détermine s = min(p,q)",
+    "Toutes les s valeurs",
+    "Mesures de taille d'effet",
+    "Wilks minimum ; Pillai si doute",
+    "Pour chaque test",
+    "Justification explicite",
+    "Règle de coupure 0.30 précisée",
+    "Par dimension et ensemble",
+    "Par dimension et ensemble",
+    "Mesure globale d'importance pratique",
+    "Recommandé fortement"))
+kable(df_check,
+      col.names=c("Élément","Obligatoire","Note"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+### Formulation recommandée pour les méthodes
+
+Voici un modèle de section **Méthode** pour un article :
+
+---
+
+*Une analyse canonique des corrélations (CANCOR ; Hotelling, 1936)
+a été effectuée pour examiner les relations entre les facteurs de
+l'élève et de l'école (ensemble X : p = 5 variables) et le rendement
+scolaire (ensemble Y : q = 3 variables), sur un échantillon de
+N = 200 élèves. Le nombre de dimensions canoniques possibles est
+s = min(5, 3) = 3. Les corrélations canoniques ont été testées par
+le critère séquentiel de Wilks Λ (Wilks, 1932) et confirmées par
+les critères de Pillai-Bartlett, Hotelling-Lawley et Roy. Les
+coefficients de structure (loadings) ont été interprétés selon la
+règle de coupure |r| ≥ 0.30 (Comrey, 1973). Les indices de redondance
+ont été calculés selon Stewart & Love (1968).*
+
+---
+
+### Ce qu'il ne faut pas faire
+
+::: {.callout-warning title="⚠️ Erreurs fréquentes de reporting"}
+
+1. **Interpréter Rc₁² comme la variance expliquée de Y** — c'est le
+   coefficient de redondance $Rd_1(Y|X)$, pas $Rc_1^2$, qui mesure
+   la variance de Y expliquée par X
+
+2. **Ne rapporter que les coefficients canoniques** sans les coefficients
+   de structure — les coefficients seuls sont insuffisants car sensibles
+   à la multicolinéarité
+
+3. **Omettre les dimensions non significatives** — elles doivent être
+   rapportées même si on ne les interprète pas
+
+4. **Ne rapporter que les coefficients de structure > 0.30** — tous les
+   coefficients doivent être rapportés (les autres marqués comme négligeables)
+
+5. **Confondre coefficients bruts et standardisés** — toujours préciser
+   lequel est rapporté
+
+6. **Ne pas rapporter les indices de redondance** — c'est la mesure
+   d'importance pratique la plus utile de la CANCOR
+:::
+
+## Tableaux standards de reporting
+
+### Tableau 1 — Corrélations canoniques et tests
+
+```{r}
+#| label: tbl-tableau-rapport-1
+#| tbl-cap: "Tableau 1. Corrélations canoniques et tests séquentiels de Wilks Λ (N = 200)"
+#| echo: false
+
+df_t1 <- data.frame(
+  Dim   = paste0("Rc", 1:s),
+  Rc    = sprintf("%.3f", Rc),
+  Rc2   = sprintf("%.3f", Rc^2),
+  Wilks = sprintf("%.4f", res_w$stat),
+  F     = sprintf("%.2f", res_w$approx),
+  df1   = sprintf("%.1f", res_w$df1),
+  df2   = sprintf("%.1f", res_w$df2),
+  p     = ifelse(res_w$p.value<0.001,"< .001",
+                 sprintf("%.3f", res_w$p.value)))
+
+kable(df_t1,
+      col.names=c("Dimension","Rc","Rc²","Wilks Λ",
+                  "F approx.","df1","df2","p"),
+      
+      booktabs=TRUE, align="lrrrrrrr") |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  footnote(
+    general=paste0("Rc = corrélation canonique ; Rc² = racine latente ",
+                   "(proportion de variance partagée entre Xcₖ et Ycₖ). ",
+                   "*** p < .001, ** p < .01, * p < .05."),
+    general_title="")
+```
+
+### Tableau 2 — Coefficients de structure
+
+```{r}
+#| label: tbl-tableau-rapport-2
+#| tbl-cap: "Tableau 2. Coefficients de structure canonique r(Xⱼ, Xcₖ) et r(Yⱼ, Ycₖ)"
+#| echo: false
+
+# Tableau combiné des coefficients de structure
+df_t2x <- as.data.frame(round(struct_x, 3))
+df_t2x <- cbind(Variable=rownames(df_t2x), Ensemble="X", df_t2x)
+
+df_t2y <- as.data.frame(round(struct_y, 3))
+colnames(df_t2y) <- paste0("Xc",1:s)
+df_t2y <- cbind(Variable=rownames(df_t2y), Ensemble="Y", df_t2y)
+
+df_t2 <- bind_rows(df_t2x, df_t2y)
+
+kable(df_t2,
+      col.names=c("Variable","Ens.",
+                  paste0("Dim. ",1:s)),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(2, italic=TRUE) |>
+  pack_rows("Ensemble X — Facteurs élève/école", 1, 5) |>
+  pack_rows("Ensemble Y — Scores scolaires", 6, 8) |>
+  footnote(
+    general=paste0("Les valeurs en caractères gras dépassent ",
+                   "le seuil de Comrey (1973) : |r| ≥ .30."),
+    general_title="")
+```
+
+### Tableau 3 — Indices de redondance
+
+```{r}
+#| label: tbl-tableau-rapport-3
+#| tbl-cap: "Tableau 3. Coefficients d'adéquacité et de redondance"
+#| echo: false
+
+df_t3 <- data.frame(
+  Dim  = paste0("Dim. ",1:s),
+  Rc2  = sprintf("%.3f", Rc^2),
+  Ad_X = sprintf("%.3f", ad_x),
+  Rd_X = sprintf("%.3f", rd_x),
+  Ad_Y = sprintf("%.3f", ad_y),
+  Rd_Y = sprintf("%.3f", rd_y))
+
+# Ligne total
+df_total <- data.frame(
+  Dim  = "Total",
+  Rc2  = "—",
+  Ad_X = sprintf("%.3f", sum(ad_x)),
+  Rd_X = sprintf("%.3f", sum(rd_x)),
+  Ad_Y = sprintf("%.3f", sum(ad_y)),
+  Rd_Y = sprintf("%.3f", sum(rd_y)))
+
+df_t3_full <- bind_rows(df_t3, df_total)
+
+kable(df_t3_full,
+      col.names=c("","Rc²",
+                  "Adₖ(X)","Rdₖ(X/Y)",
+                  "Adₖ(Y)","Rdₖ(Y/X)"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(c(4,6), background="#f0f7ee", bold=TRUE) |>
+  row_spec(nrow(df_t3_full), bold=TRUE, background="#fff3cd") |>
+  footnote(
+    general=paste0("Adₖ = coefficient d'adéquacité (proportion de variance ",
+                   "de l'ensemble expliquée par sa propre variable canonique). ",
+                   "Rdₖ(Y/X) = Adₖ(Y) x Rcₖ² = proportion de variance de Y ",
+                   "expliquée par X. ",
+                   "La ligne Total correspond à l'indice de Stewart-Love (SL)."),
+    general_title="")
+```
+
+## Exemple de rapport complet
+
+Ce qui suit est un **exemple complet de rapport** pour les données
+PASEC Haïti, rédigé selon les normes APA 7e édition.
+
+---
+
+### Titre
+
+**Relations entre les facteurs de l'élève et de l'école et le
+rendement scolaire en Haïti : une analyse canonique des corrélations**
+
+---
+
+### Méthode — Section analyse des données
+
+Une analyse canonique des corrélations (CANCOR ; Hotelling, 1936) a
+été effectuée pour examiner les relations entre les **facteurs de
+l'élève et de l'école** (ensemble X : âge, redoublements, fréquentation
+préscolaire, statut socioéconomique, ressources scolaires ; *p* = 5)
+et le **rendement scolaire** (ensemble Y : scores en français,
+mathématiques et éveil ; *q* = 3), sur un échantillon de *N* = 200
+élèves haïtiens. Le nombre de dimensions canoniques possibles est
+*s* = min(5, 3) = 3. Les corrélations canoniques ont été testées
+par le critère séquentiel de Wilks Λ avec l'approximation *F* de
+Rao (1951). Les coefficients de structure ont été interprétés selon
+le seuil |*r*| ≥ .30 (Comrey, 1973). Les indices de redondance ont
+été calculés selon Stewart & Love (1968).
+
+---
+
+### Résultats
+
+```{r resultats-rapport}
+#| echo: false
+#| results: asis
+
+# Générer le texte de résultats automatiquement
+Rc1  <- round(Rc[1], 3)
+Rc12 <- round(Rc[1]^2, 3)
+p1   <- res_w$p.value[1]
+W1   <- round(res_w$stat[1], 4)
+F1   <- round(res_w$approx[1], 2)
+
+# Redondance
+sl_yx <- sum(rd_y)
+niv   <- ifelse(sl_yx < 0.10, "faible",
+         ifelse(sl_yx < 0.20, "modéré",
+         ifelse(sl_yx < 0.30, "substantiel", "fort")))
+
+cat(sprintf(
+"**Tableau 1** présente les corrélations canoniques et les tests
+de signification séquentiels de Wilks Λ. Le test global indique
+que les deux ensembles de variables ne sont pas indépendants
+(Λ = %.4f, *F* = %.2f, *p* %s). Seule(s) **%d dimension(s)**
+canonique(s) sur %d est (sont) significative(s) au seuil α = .05.
+
+La première corrélation canonique est Rc₁ = %.3f (Rc₁² = %.3f),
+indiquant que les combinaisons linéaires optimales des facteurs
+élève/école et du rendement scolaire partagent %.1f%% de variance
+sur cette première dimension. Cette relation est statistiquement
+significative (Wilks Λ = %.4f, *F* = %.2f, *p* %s).",
+W1, F1,
+ifelse(p1<0.001,"< .001",sprintf("= %.3f", p1)),
+n_sig, s,
+Rc1, Rc12, Rc12*100,
+W1, F1,
+ifelse(p1<0.001,"< .001",sprintf("= %.3f", p1))))
+```
+
+**Tableau 2** présente les coefficients de structure. Pour la
+première dimension canonique, les variables de l'ensemble X les
+mieux représentées sont le statut socioéconomique et les ressources
+scolaires (coefficients de structure positifs et élevés) ainsi
+que le redoublement (coefficient négatif), suggérant que cette
+dimension oppose les élèves avec un capital socioéducatif favorable
+à ceux en situation défavorisée. Du côté des scores scolaires (Y),
+les trois matières contribuent fortement et positivement à la
+première variable canonique $Yc_1$, indiquant un facteur général
+de rendement scolaire.
+
+```{r resultats-rapport-2}
+#| echo: false
+#| results: asis
+
+cat(sprintf(
+"**Tableau 3** présente les indices de redondance. L'indice de
+Stewart-Love SL(Y/X) = %.3f indique que les facteurs de l'élève
+et de l'école expliquent au total **%.1f%%** de la variance du
+rendement scolaire, un résultat **%s** en sciences de l'éducation.
+Cela souligne que le rendement scolaire est multidéterminé et que
+d'autres facteurs non mesurés (motivation, qualité de l'enseignement,
+contexte familial) jouent également un rôle important.",
+sl_yx, sl_yx*100, niv))
+```
+
+---
+
+### Discussion (extrait)
+
+*Ces résultats confirment l'hypothèse d'une relation significative
+entre le capital socioéducatif des élèves et leur rendement scolaire
+en contexte haïtien. La première dimension canonique, qui oppose
+élèves favorisés et défavorisés sur le plan du statut socioéconomique
+et des ressources scolaires, est associée à une réussite scolaire
+globale dans les trois matières. Ce pattern est cohérent avec les
+théories du capital culturel (Bourdieu, 1986) et les résultats du
+PASEC (CONFEMEN, 2019).*
+
+*Cependant, la redondance observée (SL ≈ `r round(sl_yx*100)`%) rappelle que le
+rendement scolaire ne peut être réduit aux seuls facteurs mesurés.
+Des variables additionnelles — notamment la qualité des pratiques
+pédagogiques et la formation des enseignants — mériteraient d'être
+incluses dans des analyses futures.*
+
+---
+
+## Adaptation selon le cas particulier
+
+Selon le cas détecté (voir chapitre 3), la formulation du rapport
+doit être adaptée :
+
+```{r}
+#| label: tbl-tableau-formulations
+#| tbl-cap: "Formulations recommandées selon le cas particulier"
+#| echo: false
+df_form <- data.frame(
+  Cas = c(
+    "Corrélation de Pearson",
+    "Régression multiple",
+    "Corrélation point-bisériale",
+    "Régression logistique",
+    "AFD / MANOVA",
+    "Correspondances",
+    "CANCOR général"),
+  Formulation_Rc = c(
+    "Rc₁ = r de Pearson = [valeur]",
+    "Rc₁ = R = [valeur] ; Rc₁² = R² = [valeur]",
+    "Rc₁ = rₚᵦ = [valeur]",
+    "Rc₁² ≈ R² Cox-Snell = [valeur]",
+    "Wilks Λ = [valeur] (identique à la MANOVA)",
+    "Rcₖ ≈ valeurs singulières de l'AFC",
+    "Rc₁ = [valeur] ; ... ; Rc_s = [valeur]"),
+  Formulation_Rd = c(
+    "r² = [valeur] (proportion de variance commune)",
+    "R² = [valeur] (variance de Y expliquée par X)",
+    "r²_pb = [valeur] (variance commune)",
+    "R² CS ≈ Rc₁² = [valeur]",
+    "η² = Rc₁² = [valeur] (variance inter-groupes)",
+    "Inertie totale ≈ Σ Rcₖ²",
+    "SL(Y/X) = [valeur] (Stewart-Love)"))
+kable(df_form,
+      col.names=c("Cas","Formulation de Rc","Formulation de la redondance"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=10) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(2:3, italic=TRUE)
+```
+
+## Figure standard pour un rapport
+
+```{r fig-rapport}
+#| echo: false
+#| fig-cap: "Figure 1. Scores canoniques Xc₁ vs Yc₁ illustrant la première dimension canonique (Rc₁ = [valeur]). Chaque point représente un élève. La droite indique la tendance linéaire avec intervalle de confiance à 95%."
+#| fig-height: 5
+#| fig-width: 7
+
+df_uv <- data.frame(
+  Xc1=Xc_scores[,1],
+  Yc1=Yc_scores[,1])
+
+ggplot(df_uv, aes(x=Xc1, y=Yc1)) +
+  geom_point(alpha=0.45, color="#4C72B0", size=2) +
+  geom_smooth(method="lm", se=TRUE,
+              color="#DD8452", fill="#DD8452",
+              alpha=0.15, linewidth=1.2) +
+  geom_hline(yintercept=0, linetype="dashed",
+             color="gray70", linewidth=0.5) +
+  geom_vline(xintercept=0, linetype="dashed",
+             color="gray70", linewidth=0.5) +
+  annotate("text",
+           x=min(df_uv$Xc1)+0.2, y=max(df_uv$Yc1)-0.2,
+           label=sprintf("Rc\u2081 = %.3f\nN = %d", Rc[1], N),
+           size=4.5, fontface="bold",
+           color="#C44E52", hjust=0) +
+  labs(x=expression(Xc[1]~"(facteurs élève/école)"),
+       y=expression(Yc[1]~"(rendement scolaire)")) +
+  theme_classic(base_size=13) +
+  theme(axis.line=element_line(color="black"))
+```
+
+::: {.callout-tip title="💡 Conseils pour les figures dans un rapport"}
+
+- Utilisez `theme_classic()` ou `theme_bw()` plutôt que
+  `theme_minimal()` pour les publications — plus approprié pour l'impression
+- Évitez les couleurs trop vives — préférez des nuances sobres
+- Indiquez toujours Rc_k dans la figure ou sa légende
+- Le titre de la figure doit être **sous** la figure (convention APA)
+- Résolution minimale : 300 dpi pour les soumissions
+:::
+
+## Liste de vérification finale
+
+Avant de soumettre votre rapport ou article, vérifiez que vous avez :
+
+```{r}
+#| label: tbl-checklist-finale
+#| tbl-cap: "Liste de vérification finale avant soumission"
+#| echo: false
+df_final <- data.frame(
+  Section = c(
+    rep("Méthode", 4),
+    rep("Résultats", 8),
+    rep("Discussion", 3)),
+  Item = c(
+    "Justification du choix de la CANCOR",
+    "Description des deux ensembles X et Y",
+    "Mention du logiciel et des packages",
+    "Critères d'interprétation (seuil 0.30, alpha, etc.)",
+    "N, p, q, s rapportés",
+    "Toutes les Rcₖ et Rcₖ² rapportées",
+    "Tests de signification avec Λ, F, df, p",
+    "Nombre de dimensions retenues justifié",
+    "Coefficients de structure complets (Tableau 2)",
+    "Coefficients d'adéquacité et de redondance (Tableau 3)",
+    "Indice de Stewart-Love SL",
+    "Au moins un graphique des scores canoniques",
+    "Rcₖ² distingué de Rdₖ(Y/X)",
+    "Redondance interprétée en termes substantiels",
+    "Limites mentionnées (N, variables omises, etc.)"))
+kable(df_final,
+      col.names=c("Section","À vérifier"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  pack_rows("Méthode", 1, 4) |>
+  pack_rows("Résultats", 5, 12) |>
+  pack_rows("Discussion", 13, 15)
+```
+
+## Résumé du chapitre
+
+Ce chapitre a couvert la communication des résultats de la CANCOR :
+
+1. **Ce qu'il faut toujours rapporter** : Rc_k, Rc_k², Wilks Λ,
+   coefficients de structure complets, indices de redondance, SL
+
+2. **Ce qu'il ne faut pas faire** : confondre Rc_k² et Rd_k,
+   omettre les dimensions non significatives, rapporter seulement
+   les coefficients > 0.30
+
+3. **Formulation de la section Méthode** : modèle APA avec références
+   à Hotelling (1936), Wilks (1932), Comrey (1973), Stewart & Love (1968)
+
+4. **Trois tableaux standards** :
+   - Tableau 1 : Rc_k, Rc_k², Wilks Λ, F, p
+   - Tableau 2 : Coefficients de structure complets
+   - Tableau 3 : Adéquacité et redondance
+
+5. **Exemple complet** de rapport pour le PASEC Haïti
+
+6. **Adaptation selon le cas** : formulations spécifiques pour Pearson,
+   régression, AFD, correspondances, CANCOR général
+
+7. **Figure standard** : scores canoniques avec droite de régression
+
+## Références du chapitre
+
+Bourdieu, P. (1986). The forms of capital. In J. Richardson (Ed.),
+*Handbook of theory and research for the sociology of education*.
+Greenwood.
+
+Comrey, A.L. (1973). *A first course in factor analysis*. Academic Press.
+
+CONFEMEN/PASEC (2019). *Rapport international PASEC 2019*. Dakar.
+
+Hotelling, H. (1936). Relations between two sets of variates.
+*Biometrika*, 28(3/4), 321–377.
+
+Rao, C.R. (1951). An asymptotic expansion of the distribution of
+Wilks' criterion. *Bulletin of the International Statistical
+Institute*, 33, 177–180.
+
+Stewart, D., & Love, W. (1968). A general canonical correlation index.
+*Psychological Bulletin*, 70(3), 160–163.
+
+Tabachnick, B.G., & Fidell, L.S. (2019). *Using multivariate
+statistics* (7e éd.). Pearson.
+
+Thompson, B. (1984). *Canonical correlation analysis: Uses and
+interpretation*. Sage.
+
+Wilks, S.S. (1932). Certain generalizations in the analysis of
+variance. *Biometrika*, 24(3/4), 471–494.

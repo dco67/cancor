@@ -1,0 +1,675 @@
+# Données et matrices de corrélation {#sec-donnees-matrices}
+
+```{r setup-ch4}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(reshape2)
+library(heplots)
+library(gridExtra)
+library(moments)
+```
+
+Avant d'effectuer une analyse canonique, il est essentiel d'examiner
+soigneusement les données et les matrices de corrélation. Ce chapitre
+couvre les étapes préliminaires : vérification des conditions, exploration
+des matrices $\mathbf{R}_{xx}$, $\mathbf{R}_{yy}$ et $\mathbf{R}_{xy}$,
+et préparation des données pour l'analyse.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+L'onglet **📋 Données** est le point de départ de toute analyse. Vous y
+choisissez d'abord la **source** — données **simulées** (avec des curseurs
+pour $N$, $p$, $q$ et les corrélations intra-ensembles $r_{xx}$ et $r_{yy}$),
+un **exemple réel**, un **cas prédéfini** ou un **tableau R×C** — puis
+l'application affiche un aperçu des données brutes et les trois matrices
+$\mathbf{R}_{xx}$, $\mathbf{R}_{yy}$ et $\mathbf{R}_{xy}$ sous forme de
+heatmaps colorées. Pour voir la multicolinéarité « en direct », montez le
+curseur $r_{xx}$ des données simulées : la heatmap de $\mathbf{R}_{xx}$ se
+remplit de corrélations fortes — la signature visuelle du problème décrit
+plus bas.
+:::
+
+## Structure des données
+
+### Organisation des données
+
+La CANCOR requiert des données organisées en **deux ensembles distincts**
+de variables mesurées sur les mêmes $N$ individus. Le tableau de données
+se présente comme suit :
+
+```{r}
+#| label: tbl-tableau-structure
+#| tbl-cap: "Structure du tableau de données pour la CANCOR"
+#| echo: false
+df_struct <- data.frame(
+  Individu = paste0("i = ", 1:5, c("", "", "", "", " ... N")),
+  X1 = c("x₁₁", "x₂₁", "x₃₁", "x₄₁", "..."),
+  X2 = c("x₁₂", "x₂₂", "x₃₂", "x₄₂", "..."),
+  Xp = c("x₁p", "x₂p", "x₃p", "x₄p", "..."),
+  Sep = c("|", "|", "|", "|", "|"),
+  Y1 = c("y₁₁", "y₂₁", "y₃₁", "y₄₁", "..."),
+  Y2 = c("y₁₂", "y₂₂", "y₃₂", "y₄₂", "..."),
+  Yq = c("y₁q", "y₂q", "y₃q", "y₄q", "..."))
+kable(df_struct,
+      col.names=c("Individu","X₁","X₂","⋯ Xₚ",
+                  "│","Y₁","Y₂","⋯ Y_q"),
+      
+      booktabs=TRUE, align="c") |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  add_header_above(c(" "=1,
+                     "Ensemble X (p variables)"=3,
+                     " "=1,
+                     "Ensemble Y (q variables)"=3)) |>
+  column_spec(5, bold=TRUE)
+```
+
+### Règles d'assignation des variables aux ensembles
+
+L'assignation des variables à l'ensemble X ou Y est guidée par la
+**logique de la recherche**, pas par des critères statistiques :
+
+- **Ensemble X** : variables prédicteurs, explicatives, antécédentes,
+  ou caractéristiques d'entrée
+- **Ensemble Y** : variables critères, conséquentes, ou
+  résultats
+
+Il n'y a pas de contrainte statistique imposant que $p = q$. La seule
+contrainte est que $s = \min(p, q)$ détermine le nombre maximal de
+dimensions canoniques.
+
+::: {.callout-tip title="💡 Conseil — Choix de l'ensemble X et Y"}
+
+Bien que la CANCOR soit **symétrique** (on peut intervertir X et Y),
+les $Rc_k$ et les tests de signification restent inchangés.
+Cependant, les **coefficients de redondance** changent :
+$Rd(\mathbf{Y}|\mathbf{X}) \neq Rd(\mathbf{X}|\mathbf{Y})$.
+
+Assignez à Y l'ensemble dont vous voulez mesurer la variance expliquée
+par l'autre ensemble.
+:::
+
+## Examen préliminaire des données
+
+### Statistiques descriptives
+
+Avant toute analyse canonique, examinez les statistiques descriptives
+de toutes les variables :
+
+```{r}
+#| label: tbl-stats-desc
+#| tbl-cap: "Statistiques descriptives"
+#| echo: true
+#| code-fold: true
+
+# Données PASEC Haïti synthétiques
+set.seed(2024)
+N <- 200
+
+# Ensemble X — facteurs élève/école
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+
+# Ensemble Y — scores scolaires
+score_fr    <- pmax(0, pmin(100, round(45 + 12*niveau + rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42 + 11*niveau + rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48 + 10*niveau + rnorm(N,0,7), 1)))
+
+pasec <- data.frame(
+  age, redouble, prescolaire, statut_eco, ressources,
+  score_fr, score_math, score_eveil)
+
+# Statistiques descriptives
+df_stats <- data.frame(
+  Variable  = names(pasec),
+  Moyenne   = round(sapply(pasec, mean), 2),
+  ET        = round(sapply(pasec, sd),   2),
+  Min       = round(sapply(pasec, min),  2),
+  Max       = round(sapply(pasec, max),  2),
+  Asymetrie = round(sapply(pasec, skewness), 2),
+  row.names = NULL)
+
+kable(df_stats,
+      col.names=c("Variable","Moyenne","Éc.-type","Min","Max","Asymétrie"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  pack_rows("Ensemble X — Facteurs élève/école", 1, 5) |>
+  pack_rows("Ensemble Y — Scores scolaires", 6, 8)
+```
+
+### Détection des valeurs aberrantes
+
+Les valeurs aberrantes peuvent avoir un effet disproportionné sur les
+corrélations canoniques. Avant l'analyse, vérifiez :
+
+1. **Univarié** : boîtes à moustaches, histogrammes, tests de Grubbs
+2. **Multivarié** : distance de Mahalanobis $D^2_i$
+
+```{r mahalanobis}
+#| echo: true
+#| code-fold: true
+
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+
+# Distance de Mahalanobis pour l'ensemble X
+D2_x <- mahalanobis(X_mat, colMeans(X_mat), cov(X_mat))
+D2_y <- mahalanobis(Y_mat, colMeans(Y_mat), cov(Y_mat))
+
+# Seuil χ²(p, 0.001)
+seuil_x <- qchisq(0.999, df=5)
+seuil_y <- qchisq(0.999, df=3)
+
+cat(sprintf("Ensemble X — seuil χ²(5, 0.001) = %.2f\n", seuil_x))
+cat(sprintf("  Valeurs aberrantes détectées : %d (%.1f%%)\n",
+            sum(D2_x > seuil_x), 100*mean(D2_x > seuil_x)))
+
+cat(sprintf("\nEnsemble Y — seuil χ²(3, 0.001) = %.2f\n", seuil_y))
+cat(sprintf("  Valeurs aberrantes détectées : %d (%.1f%%)\n",
+            sum(D2_y > seuil_y), 100*mean(D2_y > seuil_y)))
+```
+
+```{r fig-mahal}
+#| echo: false
+#| fig-cap: "Distance de Mahalanobis — détection des valeurs aberrantes multivariées"
+#| fig-height: 4
+
+df_mah <- data.frame(
+  i    = 1:N,
+  D2_x = D2_x,
+  D2_y = D2_y)
+
+p1 <- ggplot(df_mah, aes(x=i, y=D2_x)) +
+  geom_point(aes(color=D2_x > seuil_x), size=1.5, alpha=0.7) +
+  geom_hline(yintercept=seuil_x, linetype="dashed",
+             color="red", linewidth=0.8) +
+  scale_color_manual(values=c("FALSE"="#4C72B0","TRUE"="#C44E52"),
+                     guide="none") +
+  annotate("text", x=N*0.85, y=seuil_x+0.5,
+           label=sprintf("seuil = %.1f", seuil_x),
+           color="red", size=3.5) +
+  labs(title="Ensemble X", x="Individu", y="D² de Mahalanobis") +
+  theme_minimal(base_size=11)
+
+p2 <- ggplot(df_mah, aes(x=i, y=D2_y)) +
+  geom_point(aes(color=D2_y > seuil_y), size=1.5, alpha=0.7) +
+  geom_hline(yintercept=seuil_y, linetype="dashed",
+             color="red", linewidth=0.8) +
+  scale_color_manual(values=c("FALSE"="#55A868","TRUE"="#C44E52"),
+                     guide="none") +
+  annotate("text", x=N*0.85, y=seuil_y+0.5,
+           label=sprintf("seuil = %.1f", seuil_y),
+           color="red", size=3.5) +
+  labs(title="Ensemble Y", x="Individu", y="D² de Mahalanobis") +
+  theme_minimal(base_size=11)
+
+gridExtra::grid.arrange(p1, p2, ncol=2)
+```
+
+## La matrice $R_{xx}$
+
+### Définition et interprétation
+
+La matrice $\mathbf{R}_{xx}$ est la matrice de corrélation entre les
+$p$ variables de l'ensemble X. Elle mesure les associations **internes**
+à cet ensemble.
+
+```{r}
+#| label: tbl-rxx
+#| tbl-cap: "Corrélations entre variables X"
+#| echo: true
+#| code-fold: true
+
+Rxx <- cor(X_mat)
+colnames(Rxx) <- rownames(Rxx) <- c("age","redouble","prescolaire",
+                                     "statut_eco","ressources")
+kable(round(Rxx, 3),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r fig-rxx}
+#| echo: false
+#| fig-cap: "Heatmap de la matrice Rxx"
+#| fig-height: 4
+
+df_rxx <- melt(Rxx)
+ggplot(df_rxx, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white", linewidth=0.5) +
+  geom_text(aes(label=round(value, 2)), size=3.5) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1),
+                       name="r") +
+  scale_y_discrete(limits=rev) +
+  labs(title="Rxx — Corrélations entre variables X",
+       x=NULL, y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(axis.text.x=element_text(angle=45, hjust=1))
+```
+
+### Que chercher dans $R_{xx}$ ?
+
+| Observation | Implication |
+|-------------|-------------|
+| $|r_{jk}| < 0.70$ | Acceptable — chaque variable apporte de l'information distincte |
+| $0.70 \leq |r_{jk}| < 0.90$ | Multicolinéarité modérée — coefficients potentiellement instables |
+| $|r_{jk}| \geq 0.90$ | Multicolinéarité sévère — envisager de supprimer une variable |
+| Toutes corrélations $\approx 0$ | Variables indépendantes — $\mathbf{R}_{xx} \approx \mathbf{I}$ |
+
+::: {.callout-warning title="⚠️ Multicolinéarité et instabilité"}
+
+Une forte multicolinéarité dans $\mathbf{R}_{xx}$ ou $\mathbf{R}_{yy}$
+entraîne l'**instabilité des coefficients canoniques** — les poids
+$\mathbf{a}_k$ peuvent changer drastiquement d'un échantillon à l'autre.
+
+**Solution :** Interprétez la **structure canonique** (coefficients de
+structure $r(X_j, Xc_k)$) plutôt que les coefficients canoniques
+bruts ou standardisés. Les coefficients de structure sont beaucoup
+moins sensibles à la multicolinéarité.
+:::
+
+### Vérification de la non-singularité
+
+La matrice $\mathbf{R}_{xx}$ doit être **non singulière** pour que la
+CANCOR puisse être calculée. Vérifiez le déterminant et les valeurs
+propres :
+
+```{r singularite}
+#| echo: true
+#| code-fold: true
+
+cat("Matrice Rxx :\n")
+cat(sprintf("  Déterminant : %.6f\n", det(Rxx)))
+
+vp_rxx <- eigen(Rxx)$values
+cat(sprintf("  Valeurs propres : %s\n",
+            paste(round(vp_rxx, 4), collapse=", ")))
+cat(sprintf("  Valeur propre minimale : %.6f\n", min(vp_rxx)))
+
+if (min(vp_rxx) > 0.01) {
+  cat("  → Rxx est non singulière ✓\n")
+} else if (min(vp_rxx) > 0) {
+  cat("  → Rxx est quasi-singulière ⚠️\n")
+} else {
+  cat("  → Rxx est singulière ✗\n")
+}
+
+# Indice de condition
+cat(sprintf("\n  Indice de condition : %.1f\n",
+            max(vp_rxx)/min(vp_rxx)))
+cat("  (> 1000 = problème sévère de multicolinéarité)\n")
+```
+
+## La matrice $R_{yy}$
+
+La matrice $\mathbf{R}_{yy}$ est la matrice de corrélation entre les
+$q$ variables de l'ensemble Y. Les mêmes principes s'appliquent que
+pour $\mathbf{R}_{xx}$.
+
+```{r}
+#| label: tbl-ryy
+#| tbl-cap: "Matrice Ryy — Corrélations entre variables Y"
+#| echo: true
+#| code-fold: true
+
+Ryy <- cor(Y_mat)
+colnames(Ryy) <- rownames(Ryy) <- c("score_fr","score_math","score_eveil")
+
+kable(round(Ryy, 3),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r fig-ryy}
+#| echo: false
+#| fig-cap: "Heatmap de la matrice Ryy — Les trois scores scolaires sont fortement corrélés entre eux"
+#| fig-height: 3.5
+
+df_ryy <- melt(Ryy)
+ggplot(df_ryy, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white", linewidth=0.5) +
+  geom_text(aes(label=round(value, 2)), size=4) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1), name="r") +
+  scale_y_discrete(limits=rev) +
+  labs(title="Ryy — Corrélations entre variables Y",
+       x=NULL, y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(axis.text.x=element_text(angle=45, hjust=1))
+```
+
+::: {.callout-note title="📊 Interprétation de Ryy"}
+
+Les trois scores scolaires (français, mathématiques, éveil) sont
+fortement corrélés entre eux ($r \approx 0.65$–$0.80$). Cela suggère
+un **facteur général de rendement scolaire** commun aux trois matières.
+Cette structure se reflètera dans un coefficient d'adéquacité élevé
+pour la première variable canonique $Yc_1$.
+:::
+
+## La matrice Rxy — le cœur de l'analyse
+
+### Définition
+
+La matrice $\mathbf{R}_{xy}$ ($p \times q$) contient les corrélations
+entre **chaque variable X** et **chaque variable Y**. C'est le
+**cœur de l'analyse canonique** — c'est cette matrice que la CANCOR
+cherche à résumer de façon optimale.
+
+```{r}
+#| label: tbl-rxy
+#| tbl-cap: "Matrice $R_{xy}$ — Corrélations inter-ensembles"
+#| echo: true
+#| code-fold: true
+
+Rxy <- cor(X_mat, Y_mat)
+rownames(Rxy) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Rxy) <- c("score_fr","score_math","score_eveil")
+
+kable(round(Rxy, 3),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE)
+```
+
+```{r fig-rxy}
+#| echo: false
+#| fig-cap: "Heatmap de la matrice $R_{xy}$ — Les corrélations inter-ensembles indiquent le potentiel informatif de la CANCOR"
+#| fig-height: 4
+
+df_rxy <- melt(Rxy)
+ggplot(df_rxy, aes(x=Var2, y=Var1, fill=value)) +
+  geom_tile(color="white", linewidth=0.5) +
+  geom_text(aes(label=round(value, 2)), size=4) +
+  scale_fill_gradient2(low="#DD8452", mid="white", high="#4C72B0",
+                       midpoint=0, limits=c(-1,1), name="r") +
+  scale_y_discrete(limits=rev) +
+  labs(title="Rxy — Corrélations inter-ensembles",
+       subtitle="Des valeurs élevées indiquent que la CANCOR sera informative",
+       x=NULL, y=NULL) +
+  theme_minimal(base_size=11) +
+  theme(axis.text.x=element_text(angle=45, hjust=1))
+```
+
+### Que chercher dans Rxy ?
+
+Plusieurs aspects de $\mathbf{R}_{xy}$ méritent attention :
+
+**1. Ampleur des corrélations**
+
+La première corrélation canonique $Rc_1$ sera **supérieure ou égale**
+à la plus grande valeur absolue observée dans $\mathbf{R}_{xy}$ :
+
+$$Rc_1 \geq \max_{j,k} |r(X_j, Y_k)|$$
+
+Si toutes les valeurs de $\mathbf{R}_{xy}$ sont proches de zéro, la
+CANCOR sera peu informative — les deux ensembles sont pratiquement
+indépendants.
+
+**2. Structure de Rxy**
+
+Examinez si $\mathbf{R}_{xy}$ présente une **structure en blocs** :
+
+- **Structure diagonale** : chaque $X_j$ est surtout corrélé avec
+  un $Y_k$ spécifique → plusieurs dimensions canoniques distinctes
+- **Structure uniforme** : toutes les corrélations similaires →
+  essentiellement une seule dimension canonique
+- **Structure mixte** : combinaison des deux
+
+**3. Test de Bartlett pour Rxy**
+
+On peut tester si $\mathbf{R}_{xy}$ est significativement différente
+de zéro avec le test de Bartlett :
+
+```{r test-bartlett-rxy}
+#| echo: true
+#| code-fold: true
+
+# Test de Bartlett pour H0 : Rxy = 0
+N   <- nrow(X_mat)
+p   <- ncol(X_mat)
+q   <- ncol(Y_mat)
+
+# Wilks Lambda = det(R_total) / (det(Rxx) * det(Ryy))
+R_total <- cor(cbind(X_mat, Y_mat))
+wilks   <- det(R_total) / (det(Rxx) * det(Ryy))
+chi2    <- -(N - 1 - (p + q + 1)/2) * log(wilks)
+df_test <- p * q
+
+cat("Test global H₀ : Rxy = 0 (toutes les corrélations inter-ensembles sont nulles)\n\n")
+cat(sprintf("  Wilks Λ = %.4f\n", wilks))
+cat(sprintf("  χ²(%d)  = %.3f\n", df_test, chi2))
+cat(sprintf("  p-value = %s\n",
+            ifelse(pchisq(chi2, df_test, lower.tail=FALSE) < 0.001,
+                   "< 0.001", round(pchisq(chi2, df_test, lower.tail=FALSE), 4))))
+
+if (pchisq(chi2, df_test, lower.tail=FALSE) < 0.05) {
+  cat("\n  → La matrice Rxy est significativement différente de zéro.\n")
+  cat("  La CANCOR sera informative.\n")
+} else {
+  cat("\n  → Aucune association significative entre les deux ensembles.\n")
+  cat("  La CANCOR n'apportera pas grand chose.\n")
+}
+```
+
+## Vérification des conditions
+
+### Liste de vérification complète
+
+Avant de procéder à la CANCOR, vérifiez systématiquement les conditions
+suivantes :
+
+```{r}
+#| label: tbl-checklist
+#| tbl-cap: "Liste de vérification préalable à la CANCOR"
+#| echo: false
+df_check <- data.frame(
+  Condition = c(
+    "Taille d'échantillon",
+    "Échelle de mesure",
+    "Linéarité",
+    "Normalité multivariée",
+    "Homoscédasticité",
+    "Multicolinéarité",
+    "Non-singularité",
+    "Valeurs aberrantes",
+    "Rxy ≠ 0"),
+  Verification = c(
+    "N ≥ 10(p+q) minimum ; N ≥ 200 recommandé",
+    "Variables X et Y sur échelle d'intervalle ou de rapport",
+    "Nuages de points Xⱼ vs Yₖ doivent être linéaires",
+    "Test de Mardia ou Henze-Zirkler (MVN package)",
+    "Vérifier les graphiques résidus vs valeurs prédites",
+    "Valeurs propres de Rxx et Ryy toutes > 0.10",
+    "det(Rxx) > 0 et det(Ryy) > 0",
+    "Distance de Mahalanobis D² avec seuil χ²(p, 0.001)",
+    "Test de Bartlett ou examen visuel de Rxy"),
+  Consequence = c(
+    "Corrélations canoniques surestimées si N petit",
+    "CANCOR non appropriée pour données nominales",
+    "Rc sous-estime la vraie relation si non-linéaire",
+    "Tests asymptotiques biaisés si forte non-normalité",
+    "Tests peu fiables si hétéroscédasticité marquée",
+    "Coefficients canoniques instables",
+    "CANCOR impossible à calculer",
+    "Rc biaisé à la hausse par les valeurs extrêmes",
+    "Si Rxy ≈ 0, la CANCOR sera triviale"))
+kable(df_check,
+      col.names=c("Condition","Comment vérifier","Conséquence si violée"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=10) |>
+  column_spec(1, bold=TRUE, width="8em") |>
+  column_spec(2, width="14em") |>
+  column_spec(3, width="14em")
+```
+
+### Linéarité des relations
+
+La CANCOR suppose des relations **linéaires** entre les variables. La
+façon la plus simple de vérifier la linéarité est d'examiner les nuages
+de points entre variables X et Y :
+
+```{r fig-linearite}
+#| echo: false
+#| fig-cap: "Nuages de points entre variables X et Y — vérification de la linéarité"
+#| fig-height: 5
+
+df_pairs <- data.frame(X_mat, Y_mat)
+colnames(df_pairs) <- c("age","redouble","prescolaire",
+                        "statut_eco","ressources",
+                        "score_fr","score_math","score_eveil")
+
+# Sélectionner quelques paires importantes
+p1 <- ggplot(df_pairs, aes(x=statut_eco, y=score_fr)) +
+  geom_point(alpha=0.4, color="#4C72B0", size=1.5) +
+  geom_smooth(method="lm", se=TRUE, color="#DD8452", alpha=0.2) +
+  geom_smooth(method="loess", se=FALSE, color="#C44E52",
+              linetype="dashed", alpha=0.5) +
+  labs(title="statut_eco → score_fr",
+       x="Statut socioéconomique", y="Score français") +
+  theme_minimal(base_size=10)
+
+p2 <- ggplot(df_pairs, aes(x=ressources, y=score_math)) +
+  geom_point(alpha=0.4, color="#4C72B0", size=1.5) +
+  geom_smooth(method="lm", se=TRUE, color="#DD8452", alpha=0.2) +
+  geom_smooth(method="loess", se=FALSE, color="#C44E52",
+              linetype="dashed", alpha=0.5) +
+  labs(title="ressources → score_math",
+       x="Ressources école", y="Score mathématiques") +
+  theme_minimal(base_size=10)
+
+p3 <- ggplot(df_pairs, aes(x=redouble, y=score_fr)) +
+  geom_point(alpha=0.4, color="#4C72B0", size=1.5) +
+  geom_smooth(method="lm", se=TRUE, color="#DD8452", alpha=0.2) +
+  geom_smooth(method="loess", se=FALSE, color="#C44E52",
+              linetype="dashed", alpha=0.5) +
+  labs(title="redouble → score_fr",
+       x="Nombre de redoublements", y="Score français") +
+  theme_minimal(base_size=10)
+
+p4 <- ggplot(df_pairs, aes(x=statut_eco, y=score_eveil)) +
+  geom_point(alpha=0.4, color="#4C72B0", size=1.5) +
+  geom_smooth(method="lm", se=TRUE, color="#DD8452", alpha=0.2) +
+  geom_smooth(method="loess", se=FALSE, color="#C44E52",
+              linetype="dashed", alpha=0.5) +
+  labs(title="statut_eco → score_eveil",
+       x="Statut socioéconomique", y="Score éveil") +
+  theme_minimal(base_size=10)
+
+gridExtra::grid.arrange(p1, p2, p3, p4, ncol=2)
+```
+
+::: {.callout-tip title="💡 Lecture des graphiques de linéarité"}
+
+Sur chaque graphique, deux courbes sont superposées :
+
+- **Droite orange** : ajustement linéaire (OLS)
+- **Courbe rouge pointillée** : ajustement LOESS (non paramétrique)
+
+Si les deux courbes se superposent bien, la relation est linéaire.
+Si la courbe LOESS s'écarte significativement de la droite, la relation
+est curvilinéaire — une transformation (logarithme, racine carrée) peut
+linéariser la relation.
+:::
+
+## Préparation des données pour la CANCOR
+
+### Standardisation
+
+La CANCOR peut être effectuée sur les données brutes ou standardisées.
+En pratique, on travaille généralement avec les **données standardisées**
+(moyenne=0, écart-type=1) pour deux raisons :
+
+1. Les **coefficients canoniques standardisés** sont directement
+   comparables entre variables de différentes unités
+2. Les **coefficients de structure** sont identiques qu'on standardise
+   ou non (ce sont des corrélations)
+
+```{r standardisation}
+#| echo: true
+#| code-fold: true
+
+# Standardisation
+X_std <- scale(X_mat)
+Y_std <- scale(Y_mat)
+
+cat("Vérification après standardisation :\n\n")
+cat("Moyennes de X (doivent être ≈ 0) :\n")
+print(round(colMeans(X_std), 10))
+cat("\nÉcarts-types de X (doivent être = 1) :\n")
+print(round(apply(X_std, 2, sd), 6))
+```
+
+### Données manquantes
+
+La CANCOR requiert des données **complètes** — aucune valeur manquante
+n'est tolérée. Si des valeurs manquantes sont présentes, vous avez
+plusieurs options :
+
+1. **Suppression listwise** : exclure tous les individus avec au moins
+   une valeur manquante (solution par défaut dans R)
+2. **Imputation multiple** : remplacer les valeurs manquantes par des
+   estimations basées sur les autres variables (package `mice`)
+3. **CANCOR sur données incomplètes** : méthodes EM ou FIML (plus
+   complexes mais moins de perte d'information)
+
+::: {.callout-warning title="⚠️ Suppression listwise et biais"}
+
+La suppression listwise peut introduire un **biais de sélection** si
+les données ne sont pas manquantes complètement au hasard (MCAR).
+Vérifiez toujours si le pattern de données manquantes est aléatoire
+avant de supprimer des observations.
+:::
+
+## Résumé du chapitre
+
+Ce chapitre a couvert les étapes préliminaires à la CANCOR :
+
+1. **Structure des données** : deux ensembles X et Y sur les mêmes N individus
+
+2. **Examen préliminaire** : statistiques descriptives, détection des
+   valeurs aberrantes univariées et multivariées (distance de Mahalanobis)
+
+3. **Matrice $R_{xx}$** : corrélations internes à X — vérifier la
+   multicolinéarité et la non-singularité
+
+4. **Matrice $R_{yy}$** : corrélations internes à Y — mêmes vérifications
+
+5. **Matrice $R_{xy}$** : corrélations inter-ensembles — le cœur de l'analyse ;
+   $Rc_1 \geq \max|r(X_j, Y_k)|$ ; test de Bartlett pour $H_0 : R_{xy} = 0$
+
+6. **Vérification des conditions** : taille d'échantillon, linéarité,
+   normalité, homoscédasticité, singularité, valeurs aberrantes
+
+7. **Préparation** : standardisation, traitement des données manquantes
+
+## Références du chapitre
+
+Mardia, K.V. (1970). Measures of multivariate skewness and kurtosis
+with applications. *Biometrika*, 57(3), 519–530.
+
+Tabachnick, B.G., & Fidell, L.S. (2019). *Using multivariate
+statistics* (7e éd.). Pearson.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.

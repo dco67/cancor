@@ -1,0 +1,178 @@
+project:
+  type: book
+  output-dir: _book
+
+lang: fr
+
+book:
+  title: "Analyse Canonique des Corrélations"
+  subtitle: "Théorie, applications et cas particuliers"
+  author: "Daniel Coulombe"
+  date: today
+  date-format: "D MMMM YYYY"
+  downloads: [epub, pdf]
+#  favicon: favicon.ico
+#  cover-image: cover.png
+#  repo-url: https://dcstats.org/cancor
+#  site-url: https://dcstats.org/cancor
+#  repo-actions: [edit, issue]
+
+  chapters:
+    - index.qmd
+    - 01_introduction.qmd
+    - 02_fondements.qmd
+    - 03_cas_particuliers.qmd
+    - 04_donnees_matrices.qmd
+    - 05_correlations_tests.qmd
+    - 06_fonctions_canoniques.qmd
+    - 07_structure_canonique.qmd
+    - 08_redondance.qmd
+    - 09_graphiques.qmd
+    - 10_exemples_reels.qmd
+    - 11_syntaxe.qmd
+    - 12_rapport_communication.qmd
+  appendices:
+    - 99_exercices.qmd
+    - A_solutionnaire.qmd
+    - B_dunlap.qmd
+
+  navbar:
+    background: primary
+    search: true
+
+  sidebar:
+    style: docked
+    background: light
+
+  page-footer:
+    left: |
+      Manuel CANCOR — Daniel Coulombe
+    right: |
+      Déployé sur [dcstats.org](https://dcstats.org)
+    
+format:
+  html:
+    theme: flatly
+    toc: true
+    toc-depth: 3
+    toc-title: "Table des matières"
+    number-sections: true
+    number-depth: 3
+    code-fold: true
+    code-tools: true
+    code-summary: "Afficher le code R"
+    highlight-style: github
+    fig-align: center
+    fig-width: 7
+    fig-height: 5
+    link-external-newwindow: true
+    smooth-scroll: true
+    anchor-sections: true
+    citations-hover: true
+    footnotes-hover: true
+    lang: fr
+    css: styles.css
+
+  pdf: 
+    lang: fr
+    documentclass: scrbook
+    prefer-html: true
+    papersize: letter
+    pdf-engine: xelatex
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage[table,dvipsnames]{xcolor}
+        \usepackage{longtable}
+        % --- Gris numérotés de R (absents de xcolor) ---
+        \definecolor{gray10}{gray}{0.10}
+        \definecolor{gray20}{gray}{0.20}
+        \definecolor{gray30}{gray}{0.30}
+        \definecolor{gray40}{gray}{0.40}
+        \definecolor{gray50}{gray}{0.50}
+        \definecolor{gray60}{gray}{0.60}
+        \definecolor{gray70}{gray}{0.70}
+        \definecolor{gray80}{gray}{0.80}
+        \definecolor{gray90}{gray}{0.90}
+        % --- Couleurs "dark*" de R ---
+        \definecolor{darkblue}{HTML}{00008B}
+        \definecolor{darkgreen}{HTML}{006400}
+        \definecolor{darkred}{HTML}{8B0000}
+        \definecolor{darkorange}{HTML}{FF8C00}
+        \definecolor{darkgray}{HTML}{A9A9A9}
+        \definecolor{steelblue}{HTML}{4682B4}
+        \definecolor{navy}{HTML}{000080}
+    geometry:
+      - top=2.5cm
+      - bottom=2.5cm
+      - left=3cm
+      - right=2cm
+    toc: true
+    number-sections: true
+    colorlinks: true
+    fig-align: center
+
+#  docx:
+#    prefer-html: true
+#    toc: true
+#    toc-depth: 3
+#    number-sections: true
+#    highlight-style: tango
+#    fig-width: 8
+#    fig-height: 5
+
+  epub:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    
+#  docx:
+#    toc: true
+#    toc-depth: 3
+#    number-sections: true
+#    highlight-style: tango
+#    fig-width: 8
+#    fig-height: 5
+
+#  pdf:
+#    include-in-header:
+#      text: |
+#        \usepackage{amsmath}
+#        \usepackage{amssymb}
+#        \usepackage{booktabs}
+#        \usepackage{float}
+#        \usepackage[utf8]{inputenc}
+#        \usepackage[T1]{fontenc}
+#        \usepackage{colortbl}
+#        \usepackage[table]{xcolor}
+#    pdf-engine: xelatex
+    
+#    keep-tex: false
+#    documentclass: scrbook
+#    classoption: [12pt, twoside]
+#    papersize: letter
+#    toc: true
+#    toc-depth: 3
+#    number-sections: true
+#    colorlinks: true
+#    linkcolor: blue
+#    urlcolor: blue
+
+#  epub:
+#    toc: true
+#    toc-depth: 2
+#    number-sections: true
+
+execute:
+  echo: false
+  warning: false
+  message: false
+  cache: true
+  freeze: auto
+
+knitr:
+  opts_chunk:
+    collapse: true    
+    dev: "ragg_png"
+    fig.align: center
+    out.width: "90%"

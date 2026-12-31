@@ -1,0 +1,404 @@
+# Solutionnaire {#sec-solutionnaire .unnumbered}
+
+Ce solutionnaire présente, pour chaque exercice pratique, les
+**résultats attendus typiques** et les **principes de raisonnement**.
+Comme les données simulées varient d'un tirage à l'autre, ce sont les
+tendances et les conclusions qui comptent, pas des valeurs exactes.
+
+## Exercices pratiques avec l'application — Solutions
+
+::: {.callout-tip title="💡 Nature des solutions"}
+
+Les exercices pratiques avec l'application produisent des résultats
+qui varient selon les données simulées et les paramètres choisis.
+Les solutions ci-dessous indiquent les **réponses attendues typiques**
+et les **principes de raisonnement** plutôt que des valeurs exactes.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 1 — Explorer l'effet de N"}
+
+**a) N=30 — variation de Rc₁**
+
+Avec N=30 et p=4, q=3, Rc₁ théorique=0.60, les valeurs observées
+de Rc₁ varient typiquement entre 0.35 et 0.80 d'un échantillon
+à l'autre — une amplitude de ±0.20 à ±0.25 est normale avec un si petit N.
+
+**b) N=200 — variation réduite**
+
+Avec N=200, l'amplitude se réduit à ±0.05 à ±0.10 autour de 0.60.
+**Conclusion** : plus N est grand, plus les estimations sont stables
+et proches de la valeur théorique.
+
+**c) Règle N ≥ 10(p+q)**
+
+$N \geq 10(4+3) = 70$ → N=30 est clairement insuffisant.
+On observe des résultats instables, des dimensions parfois significatives
+qui ne devraient pas l'être (faux positifs), et une surestimation
+systématique des Rc (biais de surajustement).
+
+**d) Taille recommandée**
+
+Au minimum N=70 (règle générale), idéalement N≥200 pour des
+estimations stables avec p=4, q=3.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 2 — Rôle de Rxx et Ryy"}
+
+**a) rxx=ryy=0.10 — peu de multicolinéarité**
+
+Les coefficients de structure sont stables et concordent avec
+les coefficients standardisés. Chaque variable a un rôle distinct.
+
+**b) rxx=ryy=0.80 — forte multicolinéarité**
+
+Les coefficients **standardisés** changent fortement — certains
+peuvent changer de signe ou avoir des valeurs extrêmes.
+Les coefficients de **structure** restent plus stables et interprétables.
+
+**c) Conclusion**
+
+La multicolinéarité affecte beaucoup les coefficients standardisés
+(comme les β en régression) mais peu les coefficients de structure
+(corrélations simples). C'est pourquoi la structure canonique est
+préférable pour l'interprétation en présence de multicolinéarité.
+
+**d) Indice de Stewart-Love**
+
+Le SL change peu — il dépend surtout des corrélations inter-ensembles
+(Rxy), pas des corrélations intra-ensembles (Rxx, Ryy).
+:::
+
+::: {.callout-note collapse="true" title="Solution App 3 — Cas particuliers"}
+
+**a) Pearson** : Rc₁ = r de Pearson exactement (différence < 0.0001).
+C'est une équivalence exacte, pas une approximation.
+
+**b) Régression multiple** : Rc₁² = R² exactement.
+Rc₁ = R (corrélation multiple). La CANCOR généralise la régression.
+
+**c) Logistique** : c'est le R² de **Cox-Snell** qui correspond à Rc₁²,
+pas le Nagelkerke. Le Nagelkerke est toujours plus grand car il divise
+Cox-Snell par son maximum théorique — une correction arbitraire sans
+interprétation directe en termes de variance.
+
+**d) AFD/MANOVA** : Wilks Λ est rigoureusement identique dans les
+deux méthodes. C'est une équivalence mathématique exacte, pas une approximation.
+
+**e) Synthèse (exemple)** :
+*"Ces comparaisons illustrent que la CANCOR est un cadre général dont
+les méthodes classiques sont des cas particuliers. La corrélation
+canonique Rc₁ est exactement égale à r (Pearson), R (régression),
+r_pb (point-bisériale), et approximativement au R² de Cox-Snell
+(logistique). Le critère de Wilks Λ est identique entre la CANCOR
+et la MANOVA. Maîtriser la CANCOR revient à comprendre simultanément
+les fondements de toutes ces méthodes."*
+:::
+
+::: {.callout-note collapse="true" title="Solution App 4 — Matrices de corrélation (PASEC Haïti)"}
+
+**a) Variables X et scores scolaires**
+
+Typiquement : `statut_eco` et `ressources` ont les corrélations
+les plus élevées avec les scores scolaires (r ≈ 0.40–0.55).
+`age` et `redouble` ont des corrélations négatives ou faibles.
+
+**b) Vérification Rc₁ ≥ max|Rxy|**
+
+Si max|Rxy| ≈ 0.52 et Rc₁ ≈ 0.57 → Rc₁ > max|Rxy| ✓.
+La CANCOR trouve une combinaison linéaire meilleure que toute
+corrélation individuelle entre X_j et Y_k.
+
+**c) Multicolinéarité dans Rxx**
+
+`statut_eco` et `ressources` sont souvent modérément corrélés
+(r ≈ 0.35–0.45) — acceptable. Pas de multicolinéarité sévère.
+
+**d) DHS Haïti**
+
+`educ_mere` et `richesse` prédisent généralement le mieux
+la vaccination et la nutrition (corrélations les plus élevées
+dans Rxy). `rural` a souvent une corrélation négative.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 5 — Tests et permutation"}
+
+**a) N=50, Rc₁=0.55 — concordance des 4 critères**
+
+Avec N modéré et une relation réelle, les 4 critères concordent
+généralement pour la dimension 1. Des divergences peuvent apparaître
+pour les dimensions suivantes.
+
+**b) Permutation vs Wilks asymptotique**
+
+Avec N=50, les deux tests devraient donner des p-values proches.
+Des différences > 0.05 signalent que les conditions du test
+asymptotique ne sont pas bien satisfaites.
+
+**c) N=25 — asymptotique vs permutation**
+
+Avec N=25, le test asymptotique peut être libéral (p-values
+trop petites) car l'approximation F de Rao est moins précise.
+Le test de permutation, ne faisant aucune hypothèse distributionnelle,
+est plus fiable — **préférez toujours la permutation si N < 50**.
+
+**d) N=500, Rc₁=0.15**
+
+Une relation faible (Rc₁²=0.022) peut être très significative avec
+N=500 (p < .001) mais n'a aucune importance pratique.
+**Conclusion** : avec grand N, presque tout est significatif.
+Toujours rapporter la taille de l'effet (Rc₁², SL) en plus de la p-value.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 6 — Coefficients et multicolinéarité"}
+
+**a-b) Évolution des coefficients avec rxx**
+
+| rxx | Coef. std X1 | Coef. std X2 | Coef. std X3 |
+|-----|-------------|-------------|-------------|
+| 0.20 | Stables | Stables | Stables |
+| 0.60 | Commencent à varier | Idem | Idem |
+| 0.80 | Peuvent changer de signe | Valeurs extrêmes | Peu affecté |
+
+**c) Stabilité comparée**
+
+Les coefficients de **structure** changent peu avec rxx — ils
+mesurent des corrélations simples, non affectées par les relations
+entre les autres variables X.
+Les coefficients **standardisés** changent beaucoup — même phénomène
+qu'en régression multiple avec multicolinéarité.
+
+**d) Suppression avec rxx=0.80**
+
+Oui, possible : une variable X peut avoir un coefficient de structure
+positif (corrélée positivement avec Xc₁) mais un coefficient
+standardisé négatif (contribution "contraire" dans la combinaison
+linéaire). C'est le signe d'une forte multicolinéarité.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 7 — Structure canonique (Rohwer)"}
+
+**a) Variables X sur dimension 1 (|r| > 0.40)**
+
+Typiquement : `n` (naming), `na` (named opposites), `ss` (sentence
+sequence) — les aptitudes verbales et séquentielles dominent
+la première dimension.
+
+**b) Variables Y — dimension 1**
+
+SAT, PPVT et Raven contribuent toutes positivement à Yc₁ —
+un facteur général de rendement scolaire.
+**Nom proposé** : "Aptitude verbale et séquentielle ↔ Rendement scolaire général"
+
+**c) Dimension 2**
+
+Souvent non significative avec N=37. Si significative, elle pourrait
+distinguer les aptitudes de vitesse (`s`, `ns`) d'un aspect spécifique
+du rendement (ex. Raven pour le raisonnement non verbal).
+
+**d) Variable *s* (speed)**
+
+Typiquement : coefficient de structure modéré (r ≈ 0.30–0.45) mais
+coefficient standardisé faible ou variable. Légère instabilité
+due à la corrélation avec les autres aptitudes.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 8 — Le piège de la redondance"}
+
+**a-b) Rc₁² vs Rd₁(Y|X)**
+
+Avec Rc₁ théorique = 0.85 et rxx=ryy=0.20 (peu de multicolinéarité),
+Ad₁(Y) est typiquement modéré (≈ 0.40–0.60) car Yc₁ ne capture
+pas toute la variance de Y.
+
+Donc : Rc₁² ≈ 0.72 mais Rd₁ ≈ 0.40 × 0.72 ≈ 0.29.
+
+**Rc₁²** surestimerait massivement la "variance de Y expliquée par X"
+si on le confondait avec Rd₁.
+
+**c) rxx=ryy=0.80 — Rc₁² vs Rd₁ plus proches**
+
+Avec ryy=0.80, les variables Y sont très corrélées entre elles → Yc₁
+capture une plus grande proportion de leur variance commune → Ad₁(Y)
+est plus élevé → Rd₁ se rapproche de Rc₁².
+
+**Règle générale** : plus les variables Y sont homogènes (très corrélées),
+plus Ad₁(Y) est proche de 1 et plus Rd₁ ≈ Rc₁².
+:::
+
+::: {.callout-note collapse="true" title="Solution App 9 — Graphiques (LifeCycleSavings)"}
+
+**a) Pays atypiques sur Dim 1**
+
+Les pays avec des résidus extrêmes (loin de la droite Xc₁~Yc₁)
+sont souvent des pays atypiques économiquement : pays pétroliers
+(fort revenu, faible épargne structurelle), pays en développement
+rapide (faible revenu mais forte épargne), etc.
+
+**b) Dim 2 — dispersion plus grande**
+
+Oui, typiquement — la dimension 2 a une Rc₂ plus faible que Rc₁,
+donc les points sont plus dispersés autour de la droite. La relation
+canonique est moins forte.
+
+**c) Flèches dans la même direction**
+
+Les flèches X et Y dans le même sens indiquent des variables
+positivement corrélées inter-ensembles — par exemple, pop15 et sr
+pourraient pointer dans des directions opposées (la théorie du cycle
+de vie prédit une corrélation négative).
+
+**d) Biplots multiples**
+
+La structure change d'une paire à l'autre — chaque biplot révèle
+un aspect différent de la relation entre démographie et épargne.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 10 — Analyse complète DHS Haïti"}
+
+**a) Contexte**
+
+X = facteurs socioéconomiques (éducation mère, richesse, rural,
+accès eau, accès soins) — déterminants structurels de la santé.
+Y = indicateurs de santé infantile (vaccination, nutrition, mortalité).
+Question : dans quelle mesure les facteurs SES prédisent-ils la santé ?
+
+**b) Corrélations canoniques**
+
+Typiquement 1-2 dimensions significatives.
+Rc₁ ≈ 0.55–0.70, Rc₁² ≈ 0.30–0.49.
+
+**c) Structure — dimension 1**
+
+Variables X dominantes : `educ_mere` (+), `richesse` (+), `rural` (−)
+Variables Y dominantes : `vaccination` (+), `nutrition` (+)
+`mortalite` souvent avec un loading plus faible (variable dichotomique rare).
+
+**d) Redondance**
+
+SL(Y|X) ≈ 0.15–0.25 — résultat modéré.
+La santé infantile est multidéterminée — les facteurs SES mesurés
+expliquent une fraction significative mais pas dominante.
+C'est attendu et substantiellement cohérent.
+
+**e) Individus atypiques**
+
+Quelques ménages avec un profil atypique : statut SES faible
+mais bonne santé infantile (résilience), ou SES élevé mais
+mauvaise santé (facteurs non mesurés).
+
+**f) Paragraphe APA (modèle)**
+
+*"Une CANCOR a été effectuée (N=300, p=5, q=3). Une dimension
+canonique est significative (Rc₁=[val], Rc₁²=[val], Wilks Λ=[val],
+F=[val], p[sig]). Les facteurs socioéconomiques les plus liés
+à la santé infantile sont l'éducation de la mère (r=[val]) et
+l'indice de richesse (r=[val]). L'indice de Stewart-Love
+SL(Y|X)=[val] indique que les facteurs SES expliquent [val×100]%
+de la variance des indicateurs de santé infantile."*
+:::
+
+::: {.callout-note collapse="true" title="Solution App 11 — Syntaxe R et Stata"}
+
+**a) Vérification R**
+
+Les résultats doivent être identiques à l'application (mêmes données,
+mêmes fonctions). Des différences de la 4e décimale peuvent survenir
+selon les options de standardisation.
+
+**b) Indices de redondance — code à ajouter**
+
+```r
+# Après avoir obtenu Xc et Yc :
+struct_x <- cor(scale(X), Xc_scores)
+struct_y <- cor(scale(Y), Yc_scores)
+ad_y <- colMeans(struct_y^2)
+rd_y <- ad_y * res$cor^2
+cat("Stewart-Love SL(Y|X) =", round(sum(rd_y), 4))
+```
+
+**c) Options Stata**
+
+- `test` → tests séquentiels de Wilks Λ avec F approx. et p-values
+- `stdcoef` → coefficients canoniques standardisés (comme β)
+- `lcoef` → coefficients de structure (loadings)
+
+**d) Syntaxe logistique**
+
+Oui — l'application détecte automatiquement le cas et suggère
+`glm(Y ~ X, family=binomial)` au lieu de `cancor()`, avec calcul
+du R² de Cox-Snell pour comparaison avec Rc₁².
+:::
+
+::: {.callout-note collapse="true" title="Solution App 12 — Rapport complet"}
+
+**a) Éléments présents dans le rapport HTML**
+
+Le rapport généré devrait contenir : paramètres, matrices de corrélation,
+corrélations canoniques avec tests, coefficients standardisés,
+coefficients de structure, indices de redondance, graphiques des scores.
+
+Éléments parfois manquants ou insuffisants : interprétation substantielle
+contextuelle, comparaison avec la théorie du domaine, recommandations
+pratiques.
+
+**b) Ce qu'il faut ajouter**
+
+L'application génère une interprétation générique — le chercheur doit
+ajouter : la signification substantielle des dimensions (nommer les
+dimensions), le lien avec la littérature existante, les limites
+(N, variables omises, validité des mesures).
+
+**c) Différence PASEC vs USArrests**
+
+L'interprétation est automatiquement adaptée au contexte (éducation
+vs criminalité) — mais reste générique dans les formulations.
+La structure des tableaux est identique, seuls les noms de variables
+et les valeurs changent.
+
+**d) Deux éléments nécessitant le jugement du chercheur**
+
+1. **Nommer les dimensions canoniques** — "capital socioéducatif" ou
+   "aptitude générale" ne peut pas être inféré automatiquement des
+   noms de variables.
+
+2. **Interpréter la redondance dans le contexte** — dire si SL=0.23
+   est "satisfaisant" dépend du domaine, des attentes théoriques
+   et des variables disponibles — jugement impossible à automatiser.
+:::
+
+::: {.callout-note collapse="true" title="Solution App 13 — Tableau RxC et Dunlap"}
+
+**a) Saisie du tableau 3×4**
+
+Après saisie, l'application détecte automatiquement le cas
+"Analyse des correspondances (dummy×dummy)".
+
+**b) Correspondance Rc_k ≈ σ_k**
+
+Les Rc_k de l'application devraient correspondre aux valeurs
+singulières de l'AFC calculées dans l'Appendice B :
+
+| Dim | Rc_k (App) | σ_k (Dunlap/AFC) |
+|-----|-----------|-----------------|
+| 1 | ≈ 0.XX | ≈ 0.XX |
+| 2 | ≈ 0.XX | ≈ 0.XX |
+
+Les valeurs sont pratiquement identiques — confirmant l'équivalence
+mathématique entre les trois approches.
+
+**c) Interprétation de la dimension 1**
+
+Les coefficients de structure indiquent quels groupes (lignes) et
+quelles catégories (colonnes) sont sur-représentés sur chaque extrémité
+de la dimension 1. Par exemple : Groupe1 et Cat2 positifs, Groupe3
+et Cat3-Cat4 négatifs → dimension opposant les groupes majoritaires
+aux groupes minoritaires.
+
+**d) Modification du tableau**
+
+En augmentant les cellules diagonales (association forte), les Rc_k
+augmentent. En uniformisant les cellules (indépendance), les Rc_k
+tendent vers 0. Cela illustre directement le lien entre la structure
+du tableau de contingence et la force de l'association canonique.
+:::
+

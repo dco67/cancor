@@ -1,0 +1,655 @@
+# La CANCOR comme cadre général {#sec-cas-particuliers}
+
+```{r setup-ch3}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCP)
+```
+
+L'une des propriétés les plus remarquables de la CANCOR est qu'elle
+constitue un **cadre statistique général** dont plusieurs méthodes
+classiques sont des cas particuliers. Ce chapitre explore ces liens,
+en montrant comment la nature et le nombre de variables des deux ensembles
+déterminent quelle méthode est la plus appropriée — et comment la CANCOR
+les unifie toutes.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Pour une vue d'ensemble, l'onglet **📚 Introduction → 🔗 Cas particuliers**
+présente un tableau synoptique de tous les cas. Pour la pratique, chacun des
+six cas de ce chapitre correspond à un **cas prédéfini** de l'application. Dans l'onglet **📋 Données**, choisissez la source **Cas
+prédéfini**, sélectionnez par exemple *Pearson*, *Régression multiple* ou
+*AFD / MANOVA*, puis lancez l'analyse : vous reproduisez exactement la
+démonstration numérique de la section correspondante.
+
+L'onglet **🔄 Comparaison** affiche alors, **côte à côte**, les résultats
+CANCOR et ceux de la méthode classique équivalente — l'application
+**reconnaît automatiquement** le cas à partir du nombre et du type de
+variables des deux ensembles, et n'affiche la comparaison que lorsqu'un cas
+particulier est détecté. C'est l'occasion de vérifier de vos propres yeux,
+par exemple, que le $\Lambda$ de Wilks de la CANCOR reproduit celui de la
+MANOVA jusqu'à la dernière décimale.
+:::
+
+## Vue d'ensemble
+
+Le tableau suivant résume les cas particuliers de la CANCOR selon la
+nature et le nombre de variables des deux ensembles :
+
+```{r}
+#| label: tbl-tableau-cas
+#| tbl-cap: "Cas particuliers de la CANCOR"
+#| echo: false
+df_cas <- data.frame(
+  Cas = c(
+    "1. Corrélation de Pearson",
+    "2. Régression multiple",
+    "3. Corr. point-bisériale",
+    "4. Régression logistique",
+    "5. AFD / MANOVA",
+    "6. Analyse des correspondances",
+    "7. CANCOR général (*)"),
+  Ensemble_X = c(
+    "1 variable continue",
+    "p variables continues",
+    "1 variable continue",
+    "p variables continues",
+    "p variables continues",
+    "R−1 variables dummy (lignes)",
+    "p variables quelconques"),
+  Ensemble_Y = c(
+    "1 variable continue",
+    "1 variable continue",
+    "1 variable dichotomique",
+    "1 variable dichotomique",
+    "k−1 variables dummy (groupes)",
+    "C−1 variables dummy (colonnes)",
+    "q variables quelconques"),
+  Lien_CANCOR = c(
+    "Rc₁ = r de Pearson (exactement)",
+    "Rc₁ = R (corr. multiple) ; Rc₁² = R²",
+    "Rc₁ = r point-bisériale (exactement)",
+    "Rc₁² ≈ R² de Cox-Snell",
+    "Λ identique ; fonctions discrim. = fonctions canon.",
+    "Dimensions ≈ valeurs singulières de ca()",
+    "Cas le plus général"))
+kable(df_cas,
+      col.names=c("Cas","Ensemble X","Ensemble Y","Lien avec CANCOR"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  row_spec(7, bold=TRUE, background="#fff3cd")
+```
+
+## Cas 1 — Corrélation de Pearson
+
+### Conditions
+
+La corrélation de Pearson est le cas le plus simple de la CANCOR :
+$p = 1$ variable X continue et $q = 1$ variable Y continue.
+
+### Équivalence
+
+Avec une seule variable de chaque côté, la CANCOR n'a qu'une seule
+dimension ($s = \min(1,1) = 1$) et la corrélation canonique $Rc_1$
+est **exactement égale** à la corrélation de Pearson $r$ :
+
+$$Rc_1 = r(X_1, Y_1)$$
+
+Il n'y a qu'un coefficient de structure possible pour chaque ensemble
+(égal à 1.0 ou −1.0 selon le sens de la corrélation), et le coefficient
+d'adéquacité vaut 1.0 (la variable canonique capture 100% de la variance
+d'un seul indicateur).
+
+### Démonstration numérique
+
+```{r cas-pearson}
+#| echo: true
+#| code-fold: true
+
+set.seed(42)
+N  <- 150
+x  <- rnorm(N)
+y  <- 0.65 * x + rnorm(N, 0, sqrt(1 - 0.65^2))
+
+# Corrélation de Pearson
+r_pearson <- cor(x, y)
+
+# CANCOR
+res_cc <- cancor(matrix(x, ncol=1), matrix(y, ncol=1))
+
+cat(sprintf("Corrélation de Pearson r  = %.6f\n", r_pearson))
+cat(sprintf("CANCOR Rc₁               = %.6f\n", res_cc$cor[1]))
+cat(sprintf("Différence               = %.2e\n",
+            abs(r_pearson - res_cc$cor[1])))
+cat("\n→ Rc₁ = r de Pearson (à la précision numérique près)\n")
+```
+
+```{r fig-pearson}
+#| echo: false
+#| fig-cap: "Cas 1 — Corrélation de Pearson : les scores canoniques Xc₁ et Yc₁ sont simplement les variables originales standardisées."
+#| fig-height: 4
+
+df_p <- data.frame(X=scale(x)[,1], Y=scale(y)[,1])
+ggplot(df_p, aes(x=X, y=Y)) +
+  geom_point(alpha=0.5, color="#4C72B0", size=2) +
+  geom_smooth(method="lm", se=TRUE, color="#DD8452",
+              fill="#DD8452", alpha=0.2, linewidth=1) +
+  annotate("text", x=-2.5, y=2.5,
+           label=sprintf("Rc₁ = r = %.3f", r_pearson),
+           size=5, color="#C44E52", fontface="bold") +
+  labs(title="Corrélation de Pearson = CANCOR avec p=1, q=1",
+       x="Xc₁ = X (standardisé)", y="Yc₁ = Y (standardisé)") +
+  theme_minimal(base_size=12)
+```
+
+## Cas 2 — Régression multiple
+
+### Conditions
+
+La régression multiple correspond à la CANCOR avec $p \geq 2$ variables
+X continues et $q = 1$ variable Y continue.
+
+### Équivalence
+
+Avec une seule variable Y, il n'existe qu'une seule dimension canonique
+($s = 1$). La **corrélation canonique $Rc_1$ est exactement égale à la
+corrélation multiple $R$** du modèle de régression $Y = \beta_0 +
+\beta_1 X_1 + \cdots + \beta_p X_p + \varepsilon$ :
+
+$$Rc_1 = R \quad \text{et} \quad Rc_1^2 = R^2$$
+
+Les coefficients canoniques standardisés de X correspondent aux
+coefficients $\beta$ standardisés de la régression, à un facteur
+d'échelle près.
+
+### Démonstration numérique
+
+```{r cas-regression}
+#| echo: true
+#| code-fold: true
+
+set.seed(42)
+N  <- 200
+X1 <- rnorm(N)
+X2 <- 0.5*X1 + rnorm(N, 0, sqrt(1-0.25))
+X3 <- rnorm(N)
+Y  <- 0.5*X1 + 0.4*X2 + 0.3*X3 + rnorm(N, 0, 0.7)
+
+# Régression multiple
+mod <- lm(Y ~ X1 + X2 + X3)
+R2  <- summary(mod)$r.squared
+R   <- sqrt(R2)
+
+# CANCOR
+X_mat <- cbind(X1, X2, X3)
+res_cc <- cancor(X_mat, matrix(Y, ncol=1))
+
+cat(sprintf("Régression multiple :\n"))
+cat(sprintf("  R  = %.6f\n", R))
+cat(sprintf("  R² = %.6f\n", R2))
+cat(sprintf("\nCANCOR :\n"))
+cat(sprintf("  Rc₁  = %.6f\n", res_cc$cor[1]))
+cat(sprintf("  Rc₁² = %.6f\n", res_cc$cor[1]^2))
+cat(sprintf("\nDifférence Rc₁ − R = %.2e\n",
+            abs(res_cc$cor[1] - R)))
+cat("\n→ Rc₁ = R (corrélation multiple)\n")
+cat("→ Rc₁² = R² (coefficient de détermination)\n")
+```
+
+::: {.callout-tip title="💡 Implication pédagogique"}
+
+La régression multiple est simplement une CANCOR avec $q = 1$.
+Le coefficient de détermination $R^2$ n'est rien d'autre que le
+**carré de la première corrélation canonique** dans ce cas particulier.
+
+C'est pourquoi certains logiciels (notamment SAS PROC CANCORR) incluent
+la régression comme option de la CANCOR.
+:::
+
+## Cas 3 — Corrélation point-bisériale
+
+### Conditions
+
+La corrélation point-bisériale est la CANCOR avec $p = 1$ variable X
+continue et $q = 1$ variable Y **dichotomique** (codée 0/1).
+
+### Équivalence
+
+Avec une seule variable de chaque côté, $Rc_1$ est exactement égale
+à la corrélation point-bisériale $r_{pb}$ :
+
+$$Rc_1 = r_{pb} = \frac{\bar{X}_1 - \bar{X}_0}{s_X} \sqrt{\frac{n_1 n_0}{N^2}}$$
+
+où $\bar{X}_1$ et $\bar{X}_0$ sont les moyennes de X dans les deux
+groupes définis par Y.
+
+### Démonstration numérique
+
+```{r cas-pb}
+#| echo: true
+#| code-fold: true
+
+set.seed(42)
+N   <- 200
+X   <- rnorm(N)
+# Y dichotomique : 1 si X > 0 + bruit, 0 sinon
+prob <- plogis(0.8 * X)
+Y   <- rbinom(N, 1, prob)
+
+# Corrélation point-bisériale
+r_pb <- cor(X, Y)
+
+# CANCOR
+res_cc <- cancor(matrix(X, ncol=1), matrix(Y, ncol=1))
+
+cat(sprintf("Corrélation point-bisériale rₚᵦ = %.6f\n", r_pb))
+cat(sprintf("CANCOR Rc₁                       = %.6f\n", res_cc$cor[1]))
+cat(sprintf("Différence                        = %.2e\n",
+            abs(r_pb - res_cc$cor[1])))
+
+# Statistiques descriptives
+cat(sprintf("\nMoyenne de X pour Y=0 : %.3f (n=%d)\n",
+            mean(X[Y==0]), sum(Y==0)))
+cat(sprintf("Moyenne de X pour Y=1 : %.3f (n=%d)\n",
+            mean(X[Y==1]), sum(Y==1)))
+```
+
+## Cas 4 — Régression logistique
+
+### Conditions
+
+La régression logistique correspond à la CANCOR avec $p \geq 2$ variables
+X continues et $q = 1$ variable Y **dichotomique** (0/1).
+
+### Équivalence (approximative)
+
+L'équivalence n'est plus exacte dans ce cas — elle est **approximative** :
+
+$$Rc_1^2 \approx R^2_{\text{Cox-Snell}}$$
+
+Le $R^2$ de Cox-Snell est défini par :
+
+$$R^2_{CS} = 1 - \left(\frac{L_0}{L_1}\right)^{2/N}$$
+
+où $L_0$ est la vraisemblance du modèle nul et $L_1$ celle du modèle
+complet.
+
+::: {.callout-warning title="⚠️ Attention — R² de Cox-Snell vs Nagelkerke"}
+
+Une confusion fréquente : $Rc_1^2$ correspond au $R^2$ de **Cox-Snell**,
+**pas** au $R^2$ de Nagelkerke (qui est une version corrigée de Cox-Snell,
+toujours plus grande). Le $R^2$ de Nagelkerke gonfle artificiellement
+la mesure en la divisant par son maximum théorique.
+:::
+
+### Démonstration numérique
+
+```{r cas-logistique}
+#| echo: true
+#| code-fold: true
+
+set.seed(42)
+N  <- 300
+X1 <- rnorm(N); X2 <- rnorm(N); X3 <- rnorm(N)
+lp <- 0.6*X1 + 0.5*X2 + 0.4*X3
+Y  <- rbinom(N, 1, plogis(lp))
+
+# Régression logistique
+X_mat <- cbind(X1, X2, X3)
+mod   <- glm(Y ~ X1 + X2 + X3, family=binomial)
+L0    <- logLik(glm(Y ~ 1, family=binomial))
+L1    <- logLik(mod)
+R2_cs  <- as.numeric(1 - exp((2/N) * (as.numeric(L0) - as.numeric(L1))))
+R2_nag <- R2_cs / (1 - exp((2/N) * as.numeric(L0)))
+
+# CANCOR
+res_cc <- cancor(X_mat, matrix(Y, ncol=1))
+
+cat(sprintf("Régression logistique :\n"))
+cat(sprintf("  R² Cox-Snell  = %.6f\n", R2_cs))
+cat(sprintf("  R² Nagelkerke = %.6f\n", R2_nag))
+cat(sprintf("\nCANCOR :\n"))
+cat(sprintf("  Rc₁² = %.6f\n", res_cc$cor[1]^2))
+cat(sprintf("\nDifférence Rc₁² − R²_CS = %.6f\n",
+            abs(res_cc$cor[1]^2 - R2_cs)))
+cat("\n→ Rc₁² ≈ R² de Cox-Snell (pas Nagelkerke !)\n")
+```
+
+## Cas 5 — Analyse discriminante et MANOVA
+
+### Conditions
+
+L'analyse discriminante (AFD) et la MANOVA correspondent à la CANCOR
+avec $p$ variables continues en X et $q = k-1$ variables **dummy** en Y
+codant l'appartenance à $k$ groupes.
+
+### Équivalence avec la MANOVA
+
+Le **critère de Wilks $\Lambda$** est **identique** dans la MANOVA et
+dans la CANCOR :
+
+$$\Lambda_{MANOVA} = \Lambda_{CANCOR} = \prod_{k=1}^{s}(1 - Rc_k^2)$$
+
+### Équivalence avec l'AFD
+
+Les **fonctions discriminantes** de l'AFD sont équivalentes aux
+**fonctions canoniques** de la CANCOR. En particulier :
+
+$$\eta^2 = Rc_1^2$$
+
+où $\eta^2$ est le rapport de corrélation de la **première fonction
+discriminante** — la proportion de sa variance attribuable à
+l'appartenance aux groupes.
+
+::: {.callout-note title="📌 Différence entre valeurs propres AFD et Rc²"}
+
+Une source de confusion fréquente : les **valeurs propres** de l'AFD
+($\lambda_k$ de `lda()`) **ne correspondent pas** aux $Rc_k^2$ de la
+CANCOR. La relation exacte est :
+
+$$Rc_k^2 = \frac{\lambda_k}{1 + \lambda_k}$$
+
+Les valeurs propres AFD mesurent le rapport variance inter/intra-groupes,
+tandis que $Rc_k^2$ mesure la proportion de variance partagée.
+:::
+
+### Démonstration numérique
+
+```{r cas-afd}
+#| echo: true
+#| code-fold: true
+
+set.seed(42)
+N <- 180; k <- 3  # 3 groupes de 60
+
+# Simuler des données avec 3 groupes distincts
+X1 <- c(rnorm(60, 0, 1), rnorm(60, 2, 1), rnorm(60, 1, 1))
+X2 <- c(rnorm(60, 0, 1), rnorm(60, 1, 1), rnorm(60, 3, 1))
+X3 <- c(rnorm(60, 1, 1), rnorm(60, 0, 1), rnorm(60, 2, 1))
+X4 <- rnorm(N)  # variable non discriminante
+groupe <- factor(rep(1:3, each=60))
+
+# MANOVA
+mod_man <- manova(cbind(X1,X2,X3,X4) ~ groupe)
+wilks_manova <- summary(mod_man, test="Wilks")$stats[1,"Wilks"]
+
+# AFD
+mod_lda <- MASS::lda(groupe ~ X1 + X2 + X3 + X4)
+vp_lda  <- mod_lda$svd^2  # valeurs propres AFD
+rc2_lda <- vp_lda / (1 + vp_lda)  # Rc² correspondants
+
+# CANCOR — Y = dummy coding des groupes
+Y_dummy <- model.matrix(~ groupe - 1)[, -1]  # k-1 colonnes
+X_mat   <- cbind(X1, X2, X3, X4)
+res_cc  <- cancor(X_mat, Y_dummy)
+wilks_cc <- prod(1 - res_cc$cor^2)
+
+cat("MANOVA (Wilks Lambda) :\n")
+cat(sprintf("  Λ = %.6f\n\n", wilks_manova))
+
+cat("CANCOR (Wilks Lambda) :\n")
+cat(sprintf("  Λ = %.6f\n", wilks_cc))
+cat(sprintf("  Différence = %.2e\n\n",
+            abs(wilks_manova - wilks_cc)))
+
+cat("AFD — valeurs propres λ et Rc² correspondants :\n")
+for (i in seq_along(vp_lda)) {
+  cat(sprintf("  Dim %d : λ_AFD = %.4f → Rc²_CANCOR = λ/(1+λ) = %.4f\n",
+              i, vp_lda[i], rc2_lda[i]))
+}
+cat("\nCANCOR — Rc² observés :\n")
+for (i in seq_along(res_cc$cor)) {
+  cat(sprintf("  Dim %d : Rc%d² = %.4f\n", i, i, res_cc$cor[i]^2))
+}
+```
+
+## Cas 6 — Analyse des correspondances
+
+### Conditions
+
+L'analyse des correspondances (AFC) peut être formulée comme une CANCOR
+avec $R-1$ variables dummy codant les lignes d'un tableau de contingence
+$R \times C$ en X, et $C-1$ variables dummy codant les colonnes en Y.
+
+### Équivalence (approximative)
+
+Les **valeurs singulières** de l'AFC sont approximativement égales aux
+**corrélations canoniques** de la CANCOR sur les variables dummy :
+
+$$Rc_k \approx \sigma_k \quad \text{(valeurs singulières de l'AFC)}$$
+
+Cette approximation n'est pas exacte car l'AFC utilise une métrique
+chi-deux pondérée, tandis que la CANCOR sur les dummy utilise la
+métrique euclidienne ordinaire.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📊 Tableau RxC** permet de saisir directement un tableau de
+contingence. L'application le convertit automatiquement en variables
+dummy et effectue la CANCOR — une approximation de l'analyse des
+correspondances.
+
+Pour une vraie AFC, utilisez le package R `ca` :
+```r
+library(ca)
+mod_ca <- ca(tableau)
+plot(mod_ca)
+```
+:::
+
+### Démonstration numérique
+
+```{r cas-correspondances}
+#| echo: true
+#| code-fold: true
+
+# Tableau de contingence 3×3
+tab <- matrix(c(40, 15, 10,
+                20, 35, 15,
+                 5, 20, 40), nrow=3, byrow=TRUE,
+              dimnames=list(
+                Lignes=c("L1","L2","L3"),
+                Colonnes=c("C1","C2","C3")))
+
+cat("Tableau de contingence :\n")
+print(tab)
+cat(sprintf("N total = %d\n\n", sum(tab)))
+
+# Reconstruire les données individuelles
+N_total <- sum(tab)
+lignes  <- rep(1:3, rowSums(tab))
+cols_v  <- unlist(mapply(function(r, cnt) rep(1:3, cnt),
+                         1:3, as.data.frame(t(tab))))
+
+# Dummy coding
+X_dummy <- matrix(0, N_total, 2)
+Y_dummy <- matrix(0, N_total, 2)
+for (m in 2:3) {
+  X_dummy[, m-1] <- as.integer(lignes == m)
+  Y_dummy[, m-1] <- as.integer(cols_v == m)
+}
+colnames(X_dummy) <- c("L2","L3")
+colnames(Y_dummy) <- c("C2","C3")
+
+# CANCOR sur dummy
+res_cc <- cancor(X_dummy, Y_dummy)
+
+cat("CANCOR sur variables dummy :\n")
+cat(sprintf("  Rc₁ = %.4f\n", res_cc$cor[1]))
+cat(sprintf("  Rc₂ = %.4f\n", res_cc$cor[2]))
+
+# AFC si package disponible
+if (requireNamespace("ca", quietly=TRUE)) {
+  mod_ca <- ca::ca(tab)
+  cat("\nAFC (valeurs singulières) :\n")
+  cat(sprintf("  σ₁ = %.4f\n", mod_ca$sv[1]))
+  cat(sprintf("  σ₂ = %.4f\n", mod_ca$sv[2]))
+  cat("\n→ Rcₖ ≈ σₖ (approximation)\n")
+} else {
+  cat("\nInstaller le package 'ca' pour comparer avec l'AFC :\n")
+  cat("install.packages('ca')\n")
+}
+```
+
+## Le schéma de la généralité
+
+On peut représenter la hiérarchie des cas particuliers de la CANCOR
+par le schéma suivant :
+
+```{r fig-hierarchie}
+#| echo: false
+#| fig-cap: "Hiérarchie des méthodes statistiques comme cas particuliers de la CANCOR"
+#| fig-height: 7
+#| fig-width: 11
+
+library(ggplot2)
+
+noeuds <- data.frame(
+  Methode = c(
+    "Corrélation\nde Pearson\n(p=q=1)",
+    "Point-\nbisériale\n(p=q=1 dich.)",
+    "Régression\nmultiple\n(q=1 cont.)",
+    "Régression\nlogistique\n(q=1 dich.)",
+    "AFD /\nMANOVA\n(Y=dummy)",
+    "Analyse des\ncorrespondances\n(dummy×dummy)",
+    "CANCOR\n(cas général)"),
+  x = c(0.5, 2.5, 4.5, 6.5, 8.5, 10.5, 5.5),  # ← espacés de 2.0
+  y = c(3.5, 3.5, 3.5, 3.5, 3.5, 3.5,  0.5),
+  Couleur = c("#4C72B0","#4C72B0",
+              "#55A868","#55A868",
+              "#DD8452","#DD8452",
+              "#C44E52"))
+
+ggplot() +
+  # Flèches courbées vers CANCOR
+  geom_curve(aes(x=0.5,  y=3.05, xend=5.1, yend=0.85),
+             curvature=-0.25, color="#4C72B0",
+             arrow=arrow(length=unit(0.25,"cm"), type="closed"),
+             linewidth=0.8) +
+  geom_curve(aes(x=2.5,  y=3.05, xend=5.2, yend=0.85),
+             curvature=-0.15, color="#4C72B0",
+             arrow=arrow(length=unit(0.25,"cm"), type="closed"),
+             linewidth=0.8) +
+  geom_curve(aes(x=4.5,  y=3.05, xend=5.3, yend=0.85),
+             curvature=-0.05, color="#55A868",
+             arrow=arrow(length=unit(0.25,"cm"), type="closed"),
+             linewidth=0.8) +
+  geom_curve(aes(x=6.5,  y=3.05, xend=5.7, yend=0.85),
+             curvature=0.05, color="#55A868",
+             arrow=arrow(length=unit(0.25,"cm"), type="closed"),
+             linewidth=0.8) +
+  geom_curve(aes(x=8.5,  y=3.05, xend=5.85, yend=0.85),
+             curvature=0.15, color="#DD8452",
+             arrow=arrow(length=unit(0.25,"cm"), type="closed"),
+             linewidth=0.8) +
+  geom_curve(aes(x=10.5, y=3.05, xend=5.95, yend=0.85),
+             curvature=0.25, color="#DD8452",
+             arrow=arrow(length=unit(0.25,"cm"), type="closed"),
+             linewidth=0.8) +
+  # Boîtes
+  geom_label(data=noeuds,
+             aes(x=x, y=y, label=Methode, fill=Couleur),
+             size=3.8, color="white", fontface="bold",
+             label.padding=unit(0.5,"lines"),
+             label.r=unit(0.25,"lines")) +
+  scale_fill_identity() +
+  scale_x_continuous(limits=c(-0.8, 12.0)) +
+  scale_y_continuous(limits=c(0.0, 5.0)) +
+  labs(title="CANCOR comme cadre général",
+       subtitle="Toutes les méthodes classiques sont des cas particuliers de la CANCOR") +
+  theme_void(base_size=14) +
+  theme(plot.title=element_text(hjust=0.5, face="bold", size=15),
+        plot.subtitle=element_text(hjust=0.5, color="gray50", size=11))
+```
+
+## Implications pédagogiques et pratiques
+
+### Pourquoi enseigner la CANCOR comme cadre général ?
+
+Knapp (1978) a plaidé de manière convaincante pour que la CANCOR soit
+enseignée comme le **fondement de toute l'analyse multivariée** :
+
+> *"Il n'est pas exagéré de dire que la quasi-totalité des procédures
+> statistiques courantes peuvent être présentées comme des cas particuliers
+> de la corrélation canonique"* (Knapp, 1978, p. 410).
+
+Cette perspective présente plusieurs avantages pédagogiques :
+
+1. **Unification conceptuelle** : comprendre la CANCOR, c'est comprendre
+   en même temps la corrélation, la régression, l'AFD et la MANOVA
+2. **Flexibilité** : une seule méthode pour tous les types de variables
+3. **Interprétation cohérente** : les mêmes indices (Rc², Λ, coefficients
+   de redondance) s'appliquent à tous les cas
+
+### Limites de la généralisation
+
+Malgré sa généralité, la CANCOR n'est pas toujours le meilleur choix :
+
+- **Régression** ($q=1$) : `lm()` donne plus d'information (tests
+  individuels des $\beta$, intervalles de confiance, diagnostics)
+- **AFD** (Y=dummy groupes) : `lda()` donne les fonctions de classification
+  et les probabilités de groupe
+- **AFC** (tableau $R \times C$) : `ca()` utilise la métrique chi-deux,
+  plus appropriée pour les données de fréquences
+
+La CANCOR est particulièrement utile quand **les deux ensembles ont
+plusieurs variables** — c'est là qu'elle apporte quelque chose que les
+méthodes classiques ne peuvent pas offrir.
+
+::: {.callout-important title="📌 Règle de décision"}
+
+| Situation | Méthode recommandée |
+|-----------|---------------------|
+| p=1, q=1, continues | Corrélation de Pearson |
+| p≥2, q=1, continues | Régression multiple |
+| p=1 ou p≥2, q=1, Y dich. | Régression logistique |
+| p≥2, Y=groupes | AFD + MANOVA |
+| Tableau R×C | Analyse des correspondances |
+| **p≥2 et q≥2** | **CANCOR** ← cas général |
+
+La CANCOR est indispensable quand les **deux ensembles ont plusieurs
+variables** et qu'on cherche à comprendre la **structure multidimensionnelle**
+de leurs relations.
+:::
+
+## Résumé du chapitre
+
+Ce chapitre a présenté les six cas particuliers de la CANCOR :
+
+1. **Pearson** ($p=q=1$, continues) : $Rc_1 = r$ exactement
+2. **Régression** ($q=1$, continues) : $Rc_1 = R$ et $Rc_1^2 = R^2$
+3. **Point-bisériale** ($p=q=1$, Y dichotomique) : $Rc_1 = r_{pb}$
+4. **Logistique** ($q=1$, Y dichotomique) : $Rc_1^2 \approx R^2_{CS}$
+5. **AFD/MANOVA** (Y = dummy groupes) : $\Lambda$ identique,
+   fonctions discriminantes = fonctions canoniques
+6. **Correspondances** (dummy × dummy) : $Rc_k \approx \sigma_k$ (AFC)
+
+La CANCOR est le **cadre le plus général** — toutes les méthodes
+classiques d'analyse des relations entre variables en sont des cas
+particuliers. Elle est particulièrement précieuse quand les deux
+ensembles comportent plusieurs variables et qu'on cherche à comprendre
+la structure multidimensionnelle de leurs relations.
+
+## Références du chapitre
+
+Barcikowski, R.S., & Stevens, J.P. (1975). A Monte Carlo study of the
+stability of canonical correlations, canonical weights and canonical
+variate-variable correlations. *Multivariate Behavioral Research*,
+10(3), 353–364.
+
+Knapp, T.R. (1978). Canonical correlation analysis: A general parametric
+significance-testing system. *Psychological Bulletin*, 85(2), 410–416.
+
+Stewart, D., & Love, W. (1968). A general canonical correlation index.
+*Psychological Bulletin*, 70(3), 160–163.
+
+Thompson, B. (1984). *Canonical correlation analysis: Uses and
+interpretation*. Sage.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.

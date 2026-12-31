@@ -1,0 +1,431 @@
+# Introduction et contexte {#sec-introduction}
+
+```{r setup-ch1}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+```
+
+## La question fondamentale
+
+Imaginez que vous disposez de deux ensembles de mesures sur les mêmes
+individus. D'un côté, vous avez mesuré **cinq facteurs liés à l'élève et
+à son école** chez 200 élèves haïtiens : leur âge scolaire, le nombre de redoublements,
+la fréquentation préscolaire, l'indice socioéconomique familial et les
+ressources disponibles à l'école. De l'autre, vous avez leurs **scores
+scolaires** en français, en mathématiques et en éveil.
+
+La question naturelle est : *dans quelle mesure les facteurs de l'élève
+et de l'école (ensemble X) sont-ils liés au rendement scolaire
+(ensemble Y) ?*
+
+On pourrait répondre partiellement à cette question en calculant des
+corrélations deux à deux entre chaque variable X et chaque variable Y —
+ce qui donnerait 5 × 3 = 15 corrélations. Mais cette approche fragmentée
+ignore les **relations entre les variables au sein de chaque ensemble**
+et ne permet pas de saisir la **structure globale** des associations
+inter-ensembles.
+
+L'**analyse canonique des corrélations (CANCOR)** propose une solution
+élégante : trouver, pour chaque ensemble, la combinaison linéaire de
+ses variables qui maximise la corrélation avec une combinaison linéaire
+de l'autre ensemble.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📚 Introduction → 💡 Concepts → L'idée de base** illustre
+visuellement cette question fondamentale. Vous pouvez y observer comment
+deux ensembles de variables partagent une structure commune capturée
+par les variables canoniques U et V.
+:::
+
+## Un peu d'histoire
+
+L'analyse canonique des corrélations a été développée par
+**Harold Hotelling** en 1936, dans un article fondateur publié dans
+*Biometrika* :
+
+> Hotelling, H. (1936). Relations between two sets of variates.
+> *Biometrika*, 28(3/4), 321–377.
+
+Hotelling cherchait à généraliser la corrélation simple de Pearson (1895)
+au cas de deux ensembles de variables multiples. Son intuition était
+profonde : de même que la corrélation de Pearson mesure la relation
+entre deux variables individuelles, la corrélation canonique mesure la
+relation entre deux **espaces de variables**.
+
+Pendant plusieurs décennies, la CANCOR est restée peu utilisée en raison
+de la complexité des calculs matriciels requis. C'est l'avènement des
+ordinateurs dans les années 1960-1970 qui a démocratisé son utilisation,
+notamment grâce aux travaux de **Cooley & Lohnes** (1971) et de
+**Timm** (1975, 2002).
+
+Aujourd'hui, la CANCOR est reconnue comme la **méthode multivariée la
+plus générale** pour l'étude des relations entre deux ensembles de
+variables — un cadre qui englobe la corrélation de Pearson, la régression
+multiple, l'analyse discriminante, la MANOVA et même l'analyse des
+correspondances comme cas particuliers.
+
+## Définition formelle
+
+::: {.callout-important title="📐 Définition — Corrélation canonique"}
+
+Soient **X** = (X₁, X₂, ..., Xₚ) un ensemble de *p* variables et
+**Y** = (Y₁, Y₂, ..., Y_q) un ensemble de *q* variables, mesurées
+sur le même échantillon de *N* individus.
+
+L'**analyse canonique des corrélations** identifie des combinaisons
+linéaires :
+
+$$U_k = a_{k1}X_1 + a_{k2}X_2 + \cdots + a_{kp}X_p = \mathbf{a}_k'\mathbf{X}$$
+
+$$V_k = b_{k1}Y_1 + b_{k2}Y_2 + \cdots + b_{kq}Y_q = \mathbf{b}_k'\mathbf{Y}$$
+
+telles que la corrélation $r(U_k, V_k) = Rc_k$ soit **maximale**,
+sous les contraintes que chaque variable canonique soit de variance
+unitaire et **non corrélée** avec les variables canoniques des paires
+précédentes ($U_k \perp U_1, \ldots, U_{k-1}$ et $V_k \perp V_1, \ldots, V_{k-1}$).
+
+Le nombre de paires canoniques est $s = \min(p, q)$, ordonnées par
+corrélation décroissante : $Rc_1 \geq Rc_2 \geq \cdots \geq Rc_s \geq 0$.
+:::
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Pour rendre cette définition tangible, ouvrez **📚 Introduction → 💡 Concepts
+→ 🔄 Variables canoniques**. Les curseurs vous laissent fixer vous-même les
+poids $a_1, a_2$ (pour $U$) et $b_1, b_2$ (pour $V$), puis observer la
+corrélation $r(U, V)$ qui en résulte. En cherchant à la maximiser à la main,
+vous reconstituez exactement ce que la CANCOR fait automatiquement — et vous
+constatez qu'un seul jeu de poids donne le maximum : c'est $Rc_1$.
+:::
+
+## Terminologie et correspondances
+
+Ce manuel utilise la terminologie française établie dans l'enseignement
+francophone des méthodes multivariées, accompagnée des équivalents
+anglophones les plus courants dans la littérature internationale.
+
+::: {.callout-note title="📌 Convention de notation"}
+
+Dans ce manuel, les **variables canoniques** sont notées $X'_c$ et $Y'_c$
+(ou $Xc_k$ et $Yc_k$ pour la $k$-ème paire), conformément à la notation
+utilisée dans les cours de l'auteur. Certains ouvrages anglophones
+utilisent plutôt $U_k$ et $V_k$ — les deux notations sont équivalentes.
+:::
+
+```{r}
+#| label: tbl-terminologie
+#| tbl-cap: "Terminologie de la CANCOR — correspondances français/anglais"
+#| echo: false
+df_termes <- data.frame(
+  Terme_FR = c(
+    "Variable canonique",
+    "Corrélation canonique",
+    "Racine latente",
+    "Coefficient canonique",
+    "Coefficient de structure",
+    "Coefficient croisé",
+    "Coefficient d'adéquacité",
+    "Coefficient de redondance",
+    "Indice de Stewart-Love",
+    "Score canonique"),
+  Notation = c(
+    "Xcₖ, Ycₖ",
+    "Rcₖ",
+    "λₖ = Rcₖ²",
+    "aₖ, bₖ",
+    "r(Xⱼ, Xcₖ)",
+    "r(Xⱼ, Ycₖ)",
+    "Adₖ(X)",
+    "Rdₖ(Y|X)",
+    "SL(Y|X) = Σ Rdₖ",
+    "xcᵢₖ, ycᵢₖ"),
+  Terme_EN = c(
+    "Canonical variate (Uₖ, Vₖ)",
+    "Canonical correlation (rcₖ)",
+    "Eigenvalue / latent root",
+    "Canonical weight / coefficient",
+    "Structure coefficient / loading",
+    "Cross-structure coefficient",
+    "Adequacy coefficient / variance extracted (VE)",
+    "Redundancy coefficient / redundancy index (Rd)",
+    "Stewart-Love redundancy index",
+    "Canonical score"),
+  Definition = c(
+    "Combinaison linéaire de X (ou Y) maximisant la corrélation inter-ensembles",
+    "Corrélation entre Xcₖ et Ycₖ sur la k-ème dimension canonique",
+    "Valeur propre associée à la k-ème dimension ; Rcₖ² = λₖ",
+    "Poids des variables originales dans la combinaison linéaire",
+    "Corrélation entre la variable Xⱼ et sa propre variable canonique Xcₖ",
+    "Corrélation entre la variable Xⱼ et la variable canonique de l'autre ensemble Ycₖ",
+    "Proportion de variance de X expliquée par sa propre variable canonique Xcₖ",
+    "Proportion de variance de Y expliquée par les variables canoniques de X",
+    "Somme des coefficients de redondance sur toutes les dimensions",
+    "Valeur numérique de Xcₖ ou Ycₖ pour l'individu i"))
+kable(df_termes,
+      col.names=c("Terme français","Notation",
+                  "Équivalent anglophone","Définition"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=10) |>
+  column_spec(1, bold=TRUE, width="7em") |>
+  column_spec(2, monospace=TRUE, width="6em") |>
+  column_spec(3, italic=TRUE, width="10em") |>
+  column_spec(4, width="16em")
+```
+
+## Domaines d'application
+
+La CANCOR trouve des applications dans de nombreux domaines :
+
+### Sciences de l'éducation
+
+* Relation entre **caractéristiques des élèves** (aptitudes, motivations,
+  contexte familial) et **rendement scolaire** (notes, scores standardisés)
+* Relation entre **pratiques pédagogiques** et **résultats d'apprentissage**
+* Validation de questionnaires — relation entre sous-échelles X et Y
+
+### Santé publique
+
+* Relation entre **facteurs de risque** (tabagisme, sédentarité, alimentation)
+  et **indicateurs de santé** (tension artérielle, glycémie, BMI)
+* Relation entre **déterminants socioéconomiques** et **indicateurs de santé
+  infantile** (vaccination, nutrition, mortalité)
+
+### Psychologie
+
+* Relation entre **tests cognitifs** (QI verbal, QI performance, mémoire)
+  et **mesures de personnalité** (Big Five)
+* Validation de construits — relations entre mesures d'un même construit
+  (convergente) et entre construits différents (discriminante)
+
+### Économie et sciences sociales
+
+* Relation entre **indicateurs macroéconomiques** (PIB, inflation, chômage)
+  et **indicateurs de bien-être** (IDH, Gini, espérance de vie)
+* Relation entre **caractéristiques régionales** et **comportements électoraux**
+
+::: {.callout-note title="🖥️ Dans l'application"}
+Ces domaines ne sont pas que des exemples de manuel : l'onglet
+**📋 Données → Exemple réel** donne accès à cinq jeux de données authentiques
+qui les couvrent directement — **PASEC** (rendement scolaire en Haïti) et
+**Rohwer** (aptitudes et rendement) pour l'éducation, **DHS** (santé et
+socioéconomie en Haïti) pour la santé publique, **LifeCycleSavings** pour
+l'économie et **USArrests** (criminalité et urbanisation) pour les sciences
+sociales. Chargez-en un dès maintenant pour voir la CANCOR à l'œuvre sur des
+données réelles ; le @sec-exemples-reels les commente en détail.
+:::
+
+::: {.callout-tip title="💡 Conseil"}
+
+La CANCOR est particulièrement utile lorsque vous avez **plusieurs
+variables des deux côtés** et que vous souhaitez comprendre la
+**structure commune** entre les deux ensembles — pas seulement prédire
+une variable à partir des autres.
+
+Si vous n'avez qu'une seule variable Y, la régression multiple sera
+généralement plus appropriée et plus facile à interpréter.
+:::
+
+## Conditions d'application
+
+Comme toute méthode statistique, la CANCOR repose sur un certain nombre
+de conditions qui doivent être vérifiées avant l'analyse :
+
+### Taille de l'échantillon
+
+La CANCOR est une méthode **gourmande en données**. Plusieurs règles
+empiriques ont été proposées :
+
+| Objectif                  | Règle                      | Référence                    |
+| ------------------------- | -------------------------- | ---------------------------- |
+| 1 corrélation canonique   | $N > 20 \times p$          | Barcikowski & Stevens (1975) |
+| 2 corrélations canoniques | $N > 60 \times p$          | Barcikowski & Stevens (1975) |
+| Règle générale            | $N \geq 10 \times (p + q)$ | Tabachnick & Fidell (2019)   |
+| Idéalement                | $N \geq 200$               | Recommandation générale      |
+
+Avec $p = 5$ et $q = 3$, la règle générale exige $N \geq 80$ au minimum,
+mais $N \geq 200$ est fortement recommandé pour des estimations stables.
+
+::: {.callout-warning title="⚠️ Attention — Petit N"}
+
+Avec un petit échantillon ($N < 50$), les corrélations canoniques
+sont **surestimées** — le phénomène de surajustement (*overfitting*)
+est particulièrement prononcé. Dans ce cas :
+
+1. Utilisez le **test de permutation** (onglet 🎲 Permutation) plutôt
+   que les tests asymptotiques
+2. Interprétez avec beaucoup de prudence
+3. Envisagez une **validation croisée** ou une réplication sur un
+   nouvel échantillon
+:::
+
+### Homoscédasticité
+
+La variance des résidus doit être **constante** sur l'ensemble des
+valeurs prédites. Une hétéroscédasticité marquée peut affecter la
+précision des tests de signification.
+
+### Absence de singularité
+
+Les matrices $\mathbf{R}_{xx}$ et $\mathbf{R}_{yy}$ doivent être
+**non singulières** (inversibles). Si des variables au sein d'un même
+ensemble sont parfaitement corrélées ($|r| = 1.0$), ou si leur nombre
+dépasse $N - 1$, les matrices deviennent singulières et la CANCOR
+ne peut pas être calculée. Dans ce cas, supprimez les variables redondantes
+ou utilisez une régression ridge canonique.
+
+### Normalité multivariée
+
+Les tests de signification asymptotiques (Wilks Λ, Pillai, etc.)
+supposent la **normalité multivariée** des données. En pratique, la
+CANCOR est relativement robuste aux violations modérées de cette
+condition, surtout avec un grand N.
+
+Pour vérifier la normalité multivariée, on peut utiliser le test de
+Mardia (1970) ou le test de Henze-Zirkler (1990), disponibles dans
+le package R `MVN`.
+
+### Linéarité
+
+La CANCOR est une méthode **linéaire** — elle ne capture que les
+relations linéaires entre les variables. Si les relations sont
+curvilinéaires, il faut soit :
+
+* Transformer les variables (logarithme, racine carrée, etc.)
+* Utiliser des méthodes non linéaires (noyaux canoniques)
+
+### Absence de multicolinéarité
+
+Si des variables au sein d'un même ensemble sont très fortement
+corrélées ($|r| > 0.90$), la matrice de corrélation peut être
+**quasi-singulière**, rendant les coefficients canoniques très
+instables. Dans ce cas :
+
+* Supprimez les variables redondantes
+* Utilisez une régression ridge canonique
+* Interprétez la **structure canonique** plutôt que les coefficients
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📋 Données** affiche les matrices Rxx et Ryy. Examinez-les
+pour détecter une multicolinéarité excessive (corrélations > 0.80 à
+l'intérieur d'un même ensemble). Des corrélations élevées dans Rxy
+indiquent que la CANCOR sera informative.
+:::
+
+## La CANCOR dans l'écosystème des méthodes multivariées
+
+Pour bien situer la CANCOR dans l'ensemble des méthodes statistiques
+multivariées, le tableau suivant présente les principales méthodes
+selon la nature et le nombre de variables :
+
+```{r}
+#| label: tbl-tableau-methodes
+#| tbl-cap: "La CANCOR dans l'écosystème des méthodes multivariées"
+#| echo: false
+df_methodes <- data.frame(
+  Methode = c(
+    "Corrélation de Pearson",
+    "Régression simple",
+    "Régression multiple",
+    "Corrélation point-bisériale",
+    "Régression logistique",
+    "Analyse discriminante (AFD)",
+    "MANOVA",
+    "Analyse en composantes principales",
+    "Analyse factorielle",
+    "Analyse des correspondances",
+    "CANCOR"),
+  Ensemble_X = c(
+    "1 continue", "1 continue", "p continues",
+    "1 continue", "p continues", "p continues",
+    "p continues", "p continues", "p continues",
+    "R-1 dummy", "p quelconques"),
+  Ensemble_Y = c(
+    "1 continue", "1 continue", "1 continue",
+    "1 dichotomique", "1 dichotomique",
+    "1 catégorielle (k groupes)", "p continues",
+    "—", "—", "C-1 dummy", "q quelconques"),
+  Cas_CANCOR = c(
+    "Rc₁ = r", "Rc₁ = r", "Rc₁ = R",
+    "Rc₁ = rₚᵦ", "Rc₁² ≈ R² Cox-Snell",
+    "Λ identique, fonctions = LD",
+    "Λ identique", "Un seul ensemble",
+    "Un seul ensemble",
+    "Approximation", "Cas général"))
+kable(df_methodes,
+      col.names=c("Méthode","Ensemble X","Ensemble Y","Lien avec CANCOR"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  row_spec(nrow(df_methodes), bold=TRUE, background="#fff3cd") |>
+  column_spec(4, italic=TRUE)
+```
+
+Ce tableau illustre le rôle **central et unificateur** de la CANCOR :
+toutes les méthodes classiques d'analyse des relations entre variables
+en sont des cas particuliers. C'est pourquoi certains auteurs (Knapp, 1978;
+Thompson, 1984) ont plaidé pour enseigner la CANCOR comme fondement
+de toute l'analyse multivariée.
+
+::: {.callout-important title="📌 Point clé"}
+
+La CANCOR est la **méthode la plus générale** pour l'étude des
+relations entre deux ensembles de variables. En la maîtrisant,
+vous comprenez du même coup les fondements de la corrélation de
+Pearson, de la régression multiple, de l'AFD et de la MANOVA.
+
+C'est pour cette raison que l'application permet d'explorer tous ces cas
+particuliers sous un même toit pédagogique. Dans l'onglet **📋 Données**,
+choisissez la source **Cas prédéfini** : vous y chargez en un clic un jeu
+configuré pour la **corrélation de Pearson**, la **régression multiple**,
+la **régression logistique**, l'**AFD / MANOVA**, l'**analyse des
+correspondances** ou la **CANCOR générale**. Lancez l'analyse et vérifiez
+vous-même l'équivalence annoncée dans le tableau ci-dessus — par exemple que
+$Rc_1$ égale le $r$ de Pearson, ou que le $\Lambda$ de Wilks reproduit celui
+de la MANOVA. Le @sec-cas-particuliers démontre chacune de ces équivalences.
+:::
+
+## Résumé du chapitre
+
+Ce premier chapitre a posé les bases conceptuelles de la CANCOR :
+
+1. **Question fondamentale** : dans quelle mesure deux ensembles de
+   variables sont-ils liés ?
+2. **Historique** : développée par Hotelling (1936), généralisée par
+   de nombreux auteurs depuis
+3. **Définition** : identification de combinaisons linéaires U et V
+   maximisant leur corrélation $Rc_k$
+4. **Terminologie** : variables canoniques, coefficients, loadings,
+   scores, redondance
+5. **Applications** : éducation, santé, psychologie, économie
+6. **Conditions** : N suffisant, linéarité, normalité approx.,
+   absence de multicolinéarité extrême
+7. **Position dans l'écosystème** : méthode la plus générale,
+   englobant toutes les méthodes classiques
+
+## Références du chapitre
+
+Cooley, W.W., & Lohnes, P.R. (1971). *Multivariate data analysis*.
+Wiley.
+
+Hotelling, H. (1936). Relations between two sets of variates.
+*Biometrika*, 28(3/4), 321–377.
+
+Knapp, T.R. (1978). Canonical correlation analysis: A general
+parametric significance-testing system. *Psychological Bulletin*,
+85(2), 410–416.
+
+Tabachnick, B.G., & Fidell, L.S. (2019). *Using multivariate
+statistics* (7e éd.). Pearson.
+
+Thompson, B. (1984). *Canonical correlation analysis: Uses and
+interpretation*. Sage.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.

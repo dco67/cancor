@@ -1,0 +1,329 @@
+# Exercices {#sec-exercices .unnumbered}
+
+Pour chaque chapitre du manuel, cette section propose un **exercice
+pratique à réaliser dans l'application CANCOR** : charger des données,
+observer les résultats, manipuler les paramètres et interpréter ce qui
+change — sans écrire une seule ligne de code. Les solutions (ce qu'on
+doit typiquement observer) se trouvent dans le
+[Solutionnaire](A_solutionnaire.qmd).
+
+::: {.callout-tip title="💡 Comment utiliser ces exercices"}
+- Ouvrez l'application [CANCOR](https://shiny.dcstats.org/cancor) et
+  gardez ce manuel ouvert en parallèle.
+- Tentez chaque exercice **avant** de consulter le solutionnaire.
+- Les résultats des données simulées varient d'un tirage à l'autre :
+  concentrez-vous sur les **tendances** et les **principes**, pas sur
+  des valeurs exactes.
+:::
+
+## Exercices pratiques avec l'application {#sec-exo-app}
+
+---
+
+### App 1 — Explorer l'effet de N sur la stabilité
+
+*Chapitre 1 — Introduction*
+
+Dans l'application, sélectionnez **Simulées** avec les paramètres :
+$p = 4$, $q = 3$, $Rc_1 = 0.60$, $rxx = ryy = 0.30$.
+
+a) Fixez $N = 30$ et cliquez plusieurs fois sur **🔄 Nouvel échantillon**.
+   Notez les valeurs de $Rc_1$ obtenues. Quelle est l'amplitude de variation ?
+
+b) Recommencez avec $N = 200$. La variation est-elle plus petite ?
+   Que concluez-vous sur l'effet de N sur la stabilité des estimations ?
+
+c) Avec $N = 30$ et $p = 4$, $q = 3$, la règle $N \geq 10(p+q)$ est-elle
+   respectée ? Qu'observez-vous dans les résultats ?
+
+d) Quelle taille d'échantillon minimale recommanderiez-vous pour cet exemple ?
+
+---
+
+### App 2 — Visualiser le rôle de Rxx et Ryy
+
+*Chapitre 2 — Fondements mathématiques*
+
+Paramètres de départ : **Simulées**, $p = 3$, $q = 3$, $N = 200$,
+$Rc_1 = 0.70$, $Rc_2 = 0.40$.
+
+a) Fixez $rxx = ryy = 0.10$ (variables peu corrélées entre elles).
+   Notez les coefficients de structure dans l'onglet **Structure canonique**.
+
+b) Changez $rxx = ryy = 0.80$ (forte multicolinéarité).
+   Les coefficients de structure changent-ils beaucoup ? Et les
+   coefficients canoniques standardisés (onglet **Fonctions canoniques**) ?
+
+c) Que révèle cette comparaison sur la sensibilité relative des
+   coefficients vs la structure canonique à la multicolinéarité ?
+
+d) Consultez l'onglet **Redondance** — l'indice de Stewart-Love
+   change-t-il significativement entre $rxx = 0.10$ et $rxx = 0.80$ ?
+
+---
+
+### App 3 — Explorer les cas particuliers
+
+*Chapitre 3 — Cas particuliers*
+
+Sélectionnez **Cas prédéfini** dans la liste déroulante.
+
+a) Choisissez **Corrélation de Pearson**. Dans l'onglet **Corrélations
+   canoniques**, notez $Rc_1$. Dans l'onglet **Comparaison**, comparez
+   $Rc_1$ avec le $r$ de Pearson. Sont-ils identiques ?
+
+b) Choisissez **Régression multiple**. Comparez $Rc_1^2$ avec le $R^2$
+   affiché dans l'onglet **Comparaison**. Que concluez-vous ?
+
+c) Choisissez **Régression logistique**. L'onglet **Comparaison** montre
+   le $R^2$ de Cox-Snell et de Nagelkerke. Lequel correspond à $Rc_1^2$ ?
+   Pourquoi l'autre est-il plus grand ?
+
+d) Choisissez **AFD/MANOVA**. Comparez le Wilks $\Lambda$ de la CANCOR
+   avec celui de la MANOVA dans l'onglet **Comparaison**. Sont-ils identiques ?
+
+e) Rédigez en 3-4 phrases un paragraphe synthétisant ce que ces
+   comparaisons vous ont appris sur la généralité de la CANCOR.
+
+---
+
+### App 4 — Analyser les matrices de corrélation
+
+*Chapitre 4 — Données et matrices*
+
+Sélectionnez **Exemple réel → PASEC Haïti**.
+
+a) Dans l'onglet **Données**, examinez la heatmap de $R_{xy}$.
+   Quelle variable X est la plus corrélée avec les scores scolaires ?
+   Quelle variable X est la moins corrélée ?
+
+b) La propriété $Rc_1 \geq \max|R_{xy}|$ est-elle vérifiée ?
+   Notez $\max|R_{xy}|$ et comparez avec $Rc_1$ dans l'onglet
+   **Corrélations canoniques**.
+
+c) Examinez $R_{xx}$ — y a-t-il des signes de multicolinéarité
+   (corrélations > 0.70) entre les variables facteurs élève/école ?
+
+d) Changez l'exemple pour **DHS Haïti** et répétez l'analyse de
+   $R_{xy}$. Quelle variable socioéconomique prédit le mieux
+   les indicateurs de santé infantile ?
+
+---
+
+### App 5 — Tests de signification et permutation
+
+*Chapitre 5 — Corrélations et tests*
+
+Paramètres : **Simulées**, $p = 4$, $q = 3$, $N = 50$, $Rc_1 = 0.55$.
+
+a) Dans l'onglet **Corrélations canoniques**, relevez les p-values
+   des 4 critères (Wilks, Pillai, Hotelling, Roy). Concordent-ils ?
+
+b) Allez dans l'onglet **Permutation**. Lancez le test avec 5000
+   permutations. La p-value du test de permutation concorde-t-elle
+   avec le test de Wilks asymptotique ?
+
+c) Réduisez $N$ à 25. Les tests asymptotiques et le test de permutation
+   donnent-ils des résultats différents ? Lequel est plus fiable ?
+   Pourquoi ?
+
+d) Augmentez $N$ à 500 avec $Rc_1 = 0.15$ (relation faible).
+   La relation devient-elle significative ? Que concluez-vous sur
+   la distinction entre signification statistique et importance pratique ?
+
+---
+
+### App 6 — Coefficients canoniques et multicolinéarité
+
+*Chapitre 6 — Fonctions canoniques*
+
+Paramètres : **Simulées**, $p = 3$, $q = 2$, $N = 200$, $Rc_1 = 0.65$,
+$rxx = 0.20$.
+
+a) Dans l'onglet **Fonctions canoniques**, notez les coefficients
+   standardisés de X pour la dimension 1.
+
+b) Augmentez progressivement $rxx$ : 0.40, 0.60, 0.80.
+   Observez comment les coefficients standardisés changent.
+   Changent-ils beaucoup ? Dans quel sens ?
+
+c) Comparez les changements des coefficients standardisés avec
+   ceux des coefficients de structure (onglet **Structure canonique**).
+   Lesquels sont plus stables ?
+
+d) Avec $rxx = 0.80$, y a-t-il un phénomène de suppression
+   (coefficient de structure positif mais coefficient standardisé négatif) ?
+
+---
+
+### App 7 — Interpréter la structure canonique
+
+*Chapitre 7 — Structure canonique*
+
+Sélectionnez **Exemple réel → Rohwer**.
+
+a) Dans l'onglet **Structure canonique**, examinez la heatmap.
+   Quelles variables X ont les coefficients de structure les plus
+   élevés (|r| > 0.40) sur la dimension 1 ?
+
+b) Quelles variables Y définissent la dimension 1 ? Proposez un
+   nom substantiel pour cette dimension.
+
+c) La dimension 2 est-elle significative (onglet **Corrélations**) ?
+   Si oui, quelles variables la définissent ? Proposez un nom.
+
+d) Comparez les coefficients standardisés et les coefficients de
+   structure pour la variable *s* (speed). Concordent-ils ?
+   Si non, expliquez pourquoi.
+
+---
+
+### App 8 — Le piège de la redondance
+
+*Chapitre 8 — Indices de redondance*
+
+Paramètres : **Simulées**, $p = 5$, $q = 3$, $N = 200$,
+$Rc_1 = 0.85$, $Rc_2 = 0.20$, $rxx = ryy = 0.20$.
+
+a) Dans l'onglet **Corrélations**, notez $Rc_1^2$.
+
+b) Dans l'onglet **Redondance**, notez $Ad_1(Y)$ et $Rd_1(Y|X)$.
+   Calculez manuellement $Rd_1 = Ad_1(Y) \times Rc_1^2$ pour vérifier.
+
+c) $Rc_1^2$ et $Rd_1(Y|X)$ sont-ils très différents ?
+   Lequel surestimerait la "variance expliquée" si on le confondait
+   avec l'autre ?
+
+d) Modifiez les paramètres pour avoir $Rc_1 = 0.50$ avec $ryy = 0.80$
+   (variables Y très corrélées entre elles). Comparez $Rc_1^2$
+   et $Rd_1(Y|X)$. Sont-ils maintenant plus proches ? Pourquoi ?
+
+---
+
+### App 9 — Explorer les graphiques canoniques
+
+*Chapitre 9 — Graphiques*
+
+Sélectionnez **Exemple réel → LifeCycleSavings**.
+
+a) Dans l'onglet **Graphiques**, examinez le graphique des scores
+   $Xc_1$ vs $Yc_1$. Identifiez visuellement 2-3 pays qui
+   semblent atypiques (loin de la droite de régression).
+
+b) Changez la dimension affichée pour $Xc_2$ vs $Yc_2$.
+   La dispersion est-elle plus ou moins grande que pour la dimension 1 ?
+   Pourquoi ?
+
+c) Dans le biplot, sélectionnez **Dim 1** (horizontal) et **Dim 2**
+   (vertical). Quelles flèches X et Y pointent dans la même direction ?
+   Qu'est-ce que cela implique pour la relation inter-ensembles ?
+
+d) Modifiez les axes du biplot pour afficher **Dim 1 × Dim 2** puis
+   **Dim 1 × Dim 3** (si disponible). La structure est-elle différente ?
+
+---
+
+### App 10 — Analyse complète d'un exemple réel
+
+*Chapitre 10 — Exemples réels*
+
+Sélectionnez **Exemple réel → DHS Haïti**.
+
+Effectuez une analyse complète en consultant tous les onglets et
+rédigez un rapport structuré comprenant :
+
+a) **Contexte** : décrivez les deux ensembles de variables et la
+   question de recherche.
+
+b) **Corrélations canoniques** : combien de dimensions sont
+   significatives ? Quelles sont les valeurs de $Rc_k$ et $Rc_k^2$ ?
+
+c) **Structure canonique** : quelles variables définissent chaque
+   dimension significative ? (règle |r| ≥ 0.30)
+
+d) **Redondance** : quelle proportion de la variance des indicateurs
+   de santé (Y) est expliquée par les facteurs socioéconomiques (X) ?
+   Ce résultat est-il satisfaisant ? Pourquoi ?
+
+e) **Graphiques** : y a-t-il des individus atypiques dans le graphique
+   des scores $Xc_1$ vs $Yc_1$ ?
+
+f) **Synthèse** : rédigez un paragraphe de résultats au style APA,
+   en utilisant le Tableau 1 (corrélations) et le Tableau 3 (redondance)
+   du chapitre 12 comme modèles.
+
+---
+
+### App 11 — Générer et lire la syntaxe
+
+*Chapitre 11 — Syntaxe R et Stata*
+
+Sélectionnez **Exemple réel → Rohwer**.
+
+a) Dans l'onglet **Syntaxe**, affichez la syntaxe **R**.
+   Copiez-la dans RStudio et exécutez-la. Les résultats sont-ils
+   identiques à ceux de l'application ?
+
+b) Modifiez la syntaxe pour calculer manuellement les indices
+   de redondance à partir des objets déjà créés.
+
+c) Affichez la syntaxe **Stata**. Identifiez les options
+   `test`, `stdcoef` et `lcoef`. Que produit chacune ?
+
+d) Changez l'exemple pour **Cas prédéfini → Régression logistique**.
+   La syntaxe change-t-elle automatiquement ? Quelle commande est
+   maintenant suggérée à la place de `cancor()` ?
+
+---
+
+### App 12 — Générer un rapport complet
+
+*Chapitre 12 — Rapport et communication*
+
+Sélectionnez **Exemple réel → USArrests**.
+
+a) Dans l'onglet **Rapport**, sélectionnez toutes les sections
+   et générez un rapport HTML. Ouvrez-le dans le navigateur.
+   Contient-il tous les éléments de la liste de vérification
+   du chapitre 12 ?
+
+b) Comparez l'interprétation automatique générée par l'application
+   avec votre propre interprétation. L'interprétation automatique
+   est-elle complète ? Qu'ajouteriez-vous ?
+
+c) Générez maintenant le rapport pour **PASEC Haïti**.
+   L'interprétation est-elle différente selon le cas ? En quoi ?
+
+d) Identifiez **deux éléments** que le rapport automatique ne peut
+   pas produire et qui nécessitent le jugement du chercheur.
+
+---
+
+### App 13 — Tableau RxC et analyse des correspondances
+
+::: {.callout-tip title="Appendice B — Approche de Dunlap"}
+
+:::
+
+Sélectionnez **Tableau RxC** dans la source de données.
+
+a) Saisissez le tableau suivant (3 lignes, 4 colonnes) :
+
+```
+        Cat1  Cat2  Cat3  Cat4
+Groupe1   76   115    41    77
+Groupe2   64    82     8    12
+Groupe3   11     6     2     6
+```
+
+b) Dans l'onglet **Corrélations canoniques**, notez les $Rc_k$.
+   Correspondent-ils aux valeurs singulières de l'AFC calculées
+   dans l'Appendice B ($\sigma_1 \approx Rc_1$) ?
+
+c) Examinez les coefficients de structure. Comment interpréteriez-vous
+   la première dimension canonique en termes de profils de groupes
+   et de catégories ?
+
+d) Modifiez quelques cellules du tableau pour créer une association
+   plus forte. Observez comment les $Rc_k$ et les coefficients de
+   structure changent.

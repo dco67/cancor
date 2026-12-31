@@ -1,0 +1,621 @@
+# Indices de redondance {#sec-redondance}
+
+```{r setup-ch8}
+#| include: false
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(MASS)
+library(CCA)
+library(CCP)
+library(reshape2)
+library(gridExtra)
+
+# Données PASEC Haïti
+set.seed(2024)
+N <- 200
+age         <- pmax(7, pmin(16, round(rnorm(N, 11.2, 1.8))))
+redouble    <- pmin(rpois(N, 0.8), 3)
+prescolaire <- rbinom(N, 1, 0.42)
+statut_eco  <- pmax(10, pmin(90, round(rnorm(N, 50, 15))))
+ressources  <- pmax(10, pmin(80, round(rnorm(N, 45, 12))))
+niveau <- 0.40*scale(statut_eco) + 0.30*scale(ressources) +
+          0.25*prescolaire - 0.20*scale(redouble) + rnorm(N, 0, 0.6)
+score_fr    <- pmax(0, pmin(100, round(45 + 12*niveau + rnorm(N,0,8), 1)))
+score_math  <- pmax(0, pmin(100, round(42 + 11*niveau + rnorm(N,0,9), 1)))
+score_eveil <- pmax(0, pmin(100, round(48 + 10*niveau + rnorm(N,0,7), 1)))
+pasec <- data.frame(age, redouble, prescolaire, statut_eco, ressources,
+                    score_fr, score_math, score_eveil)
+X_mat <- as.matrix(pasec[, 1:5])
+Y_mat <- as.matrix(pasec[, 6:8])
+colnames(X_mat) <- c("age","redouble","prescolaire","statut_eco","ressources")
+colnames(Y_mat) <- c("score_fr","score_math","score_eveil")
+
+# CANCOR
+res_base <- cancor(X_mat, Y_mat)
+Rc <- res_base$cor
+s  <- length(Rc)
+
+# Scores canoniques
+Xc_std    <- scale(X_mat)
+Yc_std    <- scale(Y_mat)
+Xc_scores <- scale(X_mat, scale=FALSE) %*% res_base$xcoef[, 1:s]
+Yc_scores <- scale(Y_mat, scale=FALSE) %*% res_base$ycoef[, 1:s]
+colnames(Xc_scores) <- paste0("Xc", 1:s)
+colnames(Yc_scores) <- paste0("Yc", 1:s)
+
+# Coefficients de structure
+struct_x <- cor(Xc_std, Xc_scores)
+struct_y <- cor(Yc_std, Yc_scores)
+colnames(struct_x) <- paste0("Xc", 1:s)
+colnames(struct_y) <- paste0("Yc", 1:s)
+
+# Coefficients d'adéquacité
+ad_x <- colMeans(struct_x^2)
+ad_y <- colMeans(struct_y^2)
+
+# Coefficients de redondance
+rd_x <- ad_x * Rc^2
+rd_y <- ad_y * Rc^2
+```
+
+Le chapitre précédent a montré comment la structure canonique permet
+d'identifier les variables qui définissent chaque dimension canonique.
+Mais une question essentielle demeure : **quelle proportion de la variance
+totale de l'ensemble Y est réellement expliquée par l'ensemble X ?**
+
+C'est à cette question que répondent les **indices de redondance**
+(Stewart & Love, 1968) — la mesure d'importance pratique la plus utile
+de la CANCOR.
+
+::: {.callout-note title="🖥️ Dans l'application"}
+
+L'onglet **📈 Analyse → 📊 Redondance** affiche le tableau complet
+des coefficients d'adéquacité et de redondance pour chaque ensemble
+et chaque dimension. L'indice de Stewart-Love total est mis en évidence
+avec une interprétation automatique.
+:::
+
+## Le piège classique de la CANCOR
+
+Avant d'introduire les indices de redondance, il est crucial de
+comprendre pourquoi $Rc_k^2$ ne mesure **pas** la proportion de variance
+de Y expliquée par X.
+
+### Illustration du piège
+
+Considérons un exemple numérique simple :
+
+```{r piege-illustration}
+#| echo: true
+#| code-fold: true
+
+# Exemple construit pour illustrer le piège
+set.seed(99)
+N_ex <- 300
+
+# Deux ensembles avec Rc1 élevé mais structure diluée
+F1 <- rnorm(N_ex)
+X1 <- 0.7*F1 + rnorm(N_ex, 0, sqrt(1-0.49))
+X2 <- 0.2*F1 + rnorm(N_ex, 0, sqrt(1-0.04))
+X3 <- rnorm(N_ex)  # non liée à F1
+X4 <- rnorm(N_ex)  # non liée à F1
+
+Y1 <- 0.9*F1 + rnorm(N_ex, 0, sqrt(1-0.81))
+Y2 <- 0.1*F1 + rnorm(N_ex, 0, sqrt(1-0.01))
+Y3 <- rnorm(N_ex)  # non liée à F1
+
+X_ex <- cbind(X1, X2, X3, X4)
+Y_ex <- cbind(Y1, Y2, Y3)
+
+res_ex <- cancor(X_ex, Y_ex)
+Rc_ex  <- res_ex$cor
+
+# Scores et structure
+Xc_ex <- scale(X_ex, scale=FALSE) %*% res_ex$xcoef[, 1:3]
+Yc_ex <- scale(Y_ex, scale=FALSE) %*% res_ex$ycoef[, 1:3]
+sy_ex <- cor(scale(Y_ex), Yc_ex)
+ad_y_ex <- colMeans(sy_ex^2)
+rd_y_ex <- ad_y_ex * Rc_ex^2
+
+cat("═══════════════════════════════════════════════════\n")
+cat("  ILLUSTRATION DU PIÈGE\n")
+cat("  p=4, q=3, N=300\n")
+cat("═══════════════════════════════════════════════════\n\n")
+cat(sprintf("  Rc₁  = %.4f  →  Rc₁² = %.4f (%.1f%%)\n",
+            Rc_ex[1], Rc_ex[1]^2, Rc_ex[1]^2*100))
+cat(sprintf("  Ad₁(Y) = %.4f (Y₁ est la seule variable Y bien liée)\n",
+            ad_y_ex[1]))
+cat(sprintf("  Rd₁(Y|X) = Ad₁(Y) × Rc₁² = %.4f × %.4f = %.4f\n\n",
+            ad_y_ex[1], Rc_ex[1]^2, rd_y_ex[1]))
+cat(sprintf("  ⚠ ATTENTION : Rc₁² = %.2f mais Rd₁(Y|X) = seulement %.1f %%\n",
+            Rc_ex[1]^2, rd_y_ex[1]*100))
+cat("  Car Ad₁(Y) est faible — Yc₁ ne représente pas bien\n")
+cat("  l'ensemble Y dans sa globalité.\n")
+```
+
+::: {.callout-important title="📌 Le piège fondamental de la CANCOR"}
+
+$$Rc_k^2 \neq Rd_k(\mathbf{Y}|\mathbf{X})$$
+
+$Rc_k^2$ mesure la **variance partagée entre $Xc_k$ et $Yc_k$** —
+deux variables canoniques spécifiques. Mais il ne mesure pas la
+variance expliquée dans l'ensemble Y pris globalement.
+
+La formule complète est :
+
+$$Rd_k(\mathbf{Y}|\mathbf{X}) = \underbrace{Ad_k(\mathbf{Y})}_{\text{représentativité de }Yc_k} \times \underbrace{Rc_k^2}_{\text{lien }Xc_k - Yc_k}$$
+
+Si $Yc_k$ ne représente qu'une fraction de la variance totale de Y
+($Ad_k(\mathbf{Y})$ faible), alors même une forte corrélation canonique
+$Rc_k$ ne se traduit pas en une grande redondance.
+:::
+
+## Coefficient d'adéquacité
+
+### Définition
+
+Le **coefficient d'adéquacité** (*adequacy coefficient* en anglais,
+noté $Ad_k$) mesure la proportion de **variance de l'ensemble** expliquée
+par sa **propre variable canonique** :
+
+$$Ad_k(\mathbf{X}) = \frac{1}{p} \sum_{j=1}^{p} r^2(X_j, Xc_k) = \frac{1}{p} \sum_{j=1}^{p} r_{X_j, Xc_k}^2$$
+
+$$Ad_k(\mathbf{Y}) = \frac{1}{q} \sum_{j=1}^{q} r^2(Y_j, Yc_k)$$
+
+C'est simplement la **moyenne des carrés des coefficients de structure**
+pour chaque ensemble. Il indique dans quelle mesure $Xc_k$ est
+représentatif de l'ensemble X dans son intégralité.
+
+### Propriétés
+
+- $0 \leq Ad_k \leq 1$ pour tout $k$
+- $\sum_{k=1}^{s} Ad_k(\mathbf{X}) \leq 1$ (la somme peut ne pas
+  atteindre 1 si $s < p$)
+- $Ad_k$ est indépendant de $Rc_k$ — une variable canonique peut très
+  bien représenter son ensemble ($Ad_k$ élevé) même avec une corrélation
+  canonique faible
+
+```{r calcul-adequacite}
+#| echo: true
+#| code-fold: false
+
+cat("Coefficients d'adéquacité — PASEC Haïti\n\n")
+
+cat("Coefficients de structure au carré :\n")
+cat("\nEnsemble X :\n")
+print(round(struct_x^2, 4))
+
+cat("\nEnsemble Y :\n")
+print(round(struct_y^2, 4))
+
+cat("\nCoefficients d'adéquacité Adₖ = moyenne des r² :\n")
+cat(sprintf("  %-6s  %8s  %8s\n", "Dim","Adₖ(X)","Adₖ(Y)"))
+cat("  ─────────────────────────\n")
+for (k in 1:s) {
+  cat(sprintf("  %-6s  %8.4f  %8.4f\n",
+              paste0("Xc",k,"/Yc",k),
+              ad_x[k], ad_y[k]))
+}
+cat("  ─────────────────────────\n")
+cat(sprintf("  %-6s  %8.4f  %8.4f\n",
+            "Total", sum(ad_x), sum(ad_y)))
+```
+
+### Interprétation du coefficient d'adéquacité
+
+```{r}
+#| label: tbl-reperes-adequacite
+#| tbl-cap: "Repères d'interprétation du coefficient d'adéquacité"
+#| echo: false
+df_ad <- data.frame(
+  Seuil    = c("Adₖ < 0.25", "0.25 ≤ Adₖ < 0.50",
+               "Adₖ ≥ 0.50"),
+  Interpret = c(
+    "Faible — Xcₖ ne représente qu'une petite fraction de la variance de X",
+    "Modéré — Xcₖ représente modérément l'ensemble X",
+    "Fort — Xcₖ est un bon résumé de l'ensemble X"),
+  Consequence = c(
+    "Le coefficient de redondance sera faible même si Rcₖ est élevé",
+    "Redondance modérée possible",
+    "Le coefficient de redondance reflète bien la relation inter-ensembles"))
+kable(df_ad,
+      col.names=c("Seuil","Interprétation","Conséquence"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE, monospace=TRUE) |>
+  row_spec(3, background="#f0f7ee")
+```
+
+## Coefficient de redondance
+
+### Définition
+
+Le **coefficient de redondance** (Stewart & Love, 1968) mesure la
+proportion de variance d'un ensemble expliquée par les variables
+canoniques de **l'autre** ensemble :
+
+$$Rd_k(\mathbf{Y}|\mathbf{X}) = Ad_k(\mathbf{Y}) \times Rc_k^2$$
+
+$$Rd_k(\mathbf{X}|\mathbf{Y}) = Ad_k(\mathbf{X}) \times Rc_k^2$$
+
+La formulation complète est :
+
+$$Rd_k(\mathbf{Y}|\mathbf{X}) = \frac{1}{q} \sum_{j=1}^{q} r^2(Y_j, Yc_k) \times Rc_k^2 = \frac{1}{q} \sum_{j=1}^{q} r^2(Y_j, Xc_k)$$
+
+La dernière égalité montre que le coefficient de redondance est
+simplement la **moyenne des carrés des coefficients croisés**
+$r(Y_j, Xc_k)$ — une interprétation très intuitive.
+
+### Propriétés importantes
+
+1. **Non-symétrie** : $Rd_k(\mathbf{Y}|\mathbf{X}) \neq Rd_k(\mathbf{X}|\mathbf{Y})$
+   en général — la redondance de Y sachant X n'est pas la même que
+   celle de X sachant Y
+
+2. **Borne** : $0 \leq Rd_k \leq Ad_k \leq 1$
+
+3. **Relation avec Rc²** : $Rd_k = Ad_k \times Rc_k^2 \leq Rc_k^2$
+   toujours — la redondance ne peut pas dépasser Rc²
+
+4. **Additivité** : les coefficients de redondance s'additionnent
+   sur les dimensions significatives
+
+```{r calcul-redondance-detail}
+#| echo: true
+#| code-fold: false
+
+cat("Coefficients de redondance — PASEC Haïti\n\n")
+cat(sprintf("  %-8s  %8s  %8s  %10s  %8s  %8s  %10s\n",
+            "Dim","Rc²","Adₖ(X)","Rdₖ(X|Y)","Adₖ(Y)","Rdₖ(Y|X)","Rapport"))
+cat("  ──────────────────────────────────────────────────────────\n")
+for (k in 1:s) {
+  cat(sprintf("  %-8s  %8.4f  %8.4f  %10.4f  %8.4f  %8.4f  %8.4f%%\n",
+              paste0("Xc",k,"/Yc",k),
+              Rc[k]^2,
+              ad_x[k], rd_x[k],
+              ad_y[k], rd_y[k],
+              rd_y[k]/Rc[k]^2*100))
+}
+cat("  ──────────────────────────────────────────────────────────\n")
+cat(sprintf("  %-8s  %8s  %8.4f  %10.4f  %8.4f  %10.4f\n",
+            "Total","",
+            sum(ad_x), sum(rd_x),
+            sum(ad_y), sum(rd_y)))
+```
+
+## L'indice de Stewart-Love
+
+### Définition
+
+L'**indice de Stewart-Love** agrège les coefficients de redondance
+sur toutes les dimensions canoniques significatives :
+
+$$SL(\mathbf{Y}|\mathbf{X}) = \sum_{k=1}^{s} Rd_k(\mathbf{Y}|\mathbf{X}) = \sum_{k=1}^{s} Ad_k(\mathbf{Y}) \times Rc_k^2$$
+
+$$SL(\mathbf{X}|\mathbf{Y}) = \sum_{k=1}^{s} Rd_k(\mathbf{X}|\mathbf{Y}) = \sum_{k=1}^{s} Ad_k(\mathbf{X}) \times Rc_k^2$$
+
+C'est la mesure d'**importance pratique globale** de la relation
+canonique — elle répond à la question : *quelle proportion de la
+variance totale de Y est expliquée par l'ensemble complet de X via
+toutes les dimensions canoniques ?*
+
+```{r stewart-love}
+#| echo: true
+#| code-fold: true
+
+SL_yx <- sum(rd_y)
+SL_xy <- sum(rd_x)
+
+cat("Indice de Stewart-Love :\n\n")
+cat(sprintf("  SL(Y|X) = Σ Rdₖ(Y|X) = %.4f\n", SL_yx))
+cat(sprintf("  → %.1f%% de la variance des scores scolaires (Y)\n",
+            SL_yx*100))
+cat("    est expliquée par les facteurs élève/école (X)\n\n")
+
+cat(sprintf("  SL(X|Y) = Σ Rdₖ(X|Y) = %.4f\n", SL_xy))
+cat(sprintf("  → %.1f%% de la variance des facteurs élève/école (X)\n",
+            SL_xy*100))
+cat("    est expliquée par les scores scolaires (Y)\n\n")
+
+cat(sprintf("  Asymétrie : SL(Y|X) %s SL(X|Y) (%.4f vs %.4f)\n",
+            ifelse(SL_yx > SL_xy, ">", "<"), SL_yx, SL_xy))
+```
+
+### Repères d'interprétation
+
+```{r}
+#| label: tbl-reperes-sl
+#| tbl-cap: "Repères d'interprétation de l'indice de Stewart-Love"
+#| echo: false
+df_sl <- data.frame(
+  SL = c("< 0.10", "0.10 – 0.19", "0.20 – 0.29",
+         "0.30 – 0.49", "≥ 0.50"),
+  Pct = c("< 10%", "10 – 19%", "20 – 29%", "30 – 49%", "≥ 50%"),
+  Interpret = c(
+    "Faible — relation pratiquement négligeable",
+    "Modéré — relation pratiquement limitée",
+    "Substantiel — relation pratiquement significative",
+    "Fort — relation pratiquement importante",
+    "Très fort — relation majeure entre les deux ensembles"),
+  Contexte = c(
+    "Fréquent en sciences sociales avec variables distales",
+    "Typique pour des prédicteurs indirects",
+    "Bon résultat pour des prédicteurs conceptuellement proches",
+    "Excellent — rare en sciences sociales",
+    "Exceptionnel — vérifier la multicolinéarité inter-ensembles"))
+kable(df_sl,
+      col.names=c("Stewart-Love (SL)","Variance expliquée",
+                  "Interprétation","Contexte"),
+      
+      booktabs=TRUE) |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1:2, bold=TRUE, monospace=TRUE) |>
+  row_spec(1:2, bold=FALSE) |>
+  row_spec(3, background="#f0f7ee") |>
+  row_spec(4:5, background="#d4edda")
+```
+
+## Tableau complet de redondance
+
+### Format de présentation recommandé
+
+Le tableau complet de redondance, tel que recommandé par Timm (2002),
+présente les coefficients d'adéquacité et de redondance pour chaque
+ensemble et chaque dimension :
+
+```{r}
+#| label: tbl-tableau-complet
+#| tbl-cap: "Tableau complet de redondance — PASEC Haïti"
+#| echo: false
+
+df_rd <- data.frame(
+  Dimension = paste0("Xc",1:s,"/Yc",1:s),
+  Rc2       = round(Rc^2, 4),
+  Ad_X      = round(ad_x, 4),
+  Rd_XY     = round(rd_x, 4),
+  Ad_Y      = round(ad_y, 4),
+  Rd_YX     = round(rd_y, 4))
+
+# Ajouter une ligne Total
+df_total <- data.frame(
+  Dimension = "Total (SL)",
+  Rc2       = NA,
+  Ad_X      = round(sum(ad_x), 4),
+  Rd_XY     = round(sum(rd_x), 4),
+  Ad_Y      = round(sum(ad_y), 4),
+  Rd_YX     = round(sum(rd_y), 4))
+
+df_rd_full <- bind_rows(df_rd, df_total)
+
+kable(df_rd_full,
+      col.names=c("Dimension","Rc²",
+                  "Adₖ(X)","Rdₖ(X|Y)",
+                  "Adₖ(Y)","Rdₖ(Y|X)"),
+      
+      booktabs=TRUE,
+      na="—") |>
+  kable_styling(bootstrap_options=c("striped","hover"),
+                font_size=11) |>
+  column_spec(1, bold=TRUE) |>
+  column_spec(c(4,6), background="#f0f7ee", bold=TRUE) |>
+  row_spec(nrow(df_rd_full), bold=TRUE, background="#fff3cd") |>
+  footnote(general="Adₖ(X) et Rdₖ(X|Y) = Ensemble X | Adₖ(Y) et Rdₖ(Y|X) = Ensemble Y",
+           general_title="")
+```
+
+## Visualisation
+
+### Graphique des coefficients de redondance
+
+```{r fig-redondance}
+#| echo: false
+#| fig-cap: "Coefficients d'adéquacité et de redondance par dimension — PASEC Haïti"
+#| fig-height: 4.5
+
+df_plot <- data.frame(
+  Dim    = rep(paste0("Dim ", 1:s), 4),
+  Type   = rep(c("Ad(X)","Rd(X|Y)","Ad(Y)","Rd(Y|X)"), each=s),
+  Valeur = c(ad_x, rd_x, ad_y, rd_y),
+  Ens    = rep(c("X","X","Y","Y"), each=s))
+
+df_plot$Type <- factor(df_plot$Type,
+  levels=c("Ad(X)","Rd(X|Y)","Ad(Y)","Rd(Y|X)"))
+
+ggplot(df_plot, aes(x=Dim, y=Valeur, fill=Type)) +
+  geom_col(position="dodge", alpha=0.85, width=0.7) +
+  geom_text(aes(label=round(Valeur, 3)),
+            position=position_dodge(0.7),
+            vjust=-0.4, size=3) +
+  scale_fill_manual(
+    values=c("Ad(X)"="#4C72B0", "Rd(X|Y)"="#93B7D8",
+             "Ad(Y)"="#DD8452", "Rd(Y|X)"="#EBB98A")) +
+  scale_y_continuous(limits=c(0, 1.05),
+                     labels=scales::percent) +
+  labs(title="Coefficients d'adéquacité et de redondance — PASEC Haïti",
+       subtitle="Barres foncées = adéquacité | Barres claires = redondance",
+       x=NULL, y="Proportion de variance",
+       fill=NULL) +
+  theme_minimal(base_size=12) +
+  theme(legend.position="bottom")
+```
+
+### Décomposition de la redondance
+
+Pour comprendre visuellement comment se compose la redondance :
+
+```{r fig-decomposition}
+#| echo: false
+#| fig-cap: "Décomposition de la redondance : Rd = Ad × Rc². La zone hachuré représente la variance de Y non expliquée par X."
+#| fig-height: 4
+
+# Diagramme conceptuel pour la dimension 1
+ad1_y  <- ad_y[1]
+rc1_sq <- Rc[1]^2
+rd1_yx <- rd_y[1]
+
+df_decomp <- data.frame(
+  Composante = c("Ad₁(Y) × Rc₁²\n= Rd₁(Y|X)",
+                 "Ad₁(Y) × (1 − Rc₁²)\n(variance Y dans Yc₁\nnon expliquée par X)",
+                 "1 − Ad₁(Y)\n(variance Y non\ncaptée par Yc₁)"),
+  Valeur = c(rd1_yx,
+             ad1_y - rd1_yx,
+             1 - ad1_y),
+  Couleur = c("#55A868","#93B7D8","#dee2e6"))
+
+ggplot(df_decomp, aes(x=1, y=Valeur, fill=Composante)) +
+  geom_col(width=0.5, color="white", linewidth=0.5) +
+  scale_fill_manual(values=setNames(df_decomp$Couleur,
+                                    df_decomp$Composante)) +
+  geom_text(aes(label=sprintf("%.1f%%", Valeur*100)),
+            position=position_stack(vjust=0.5),
+            color=c("white","white","gray40"),
+            fontface="bold", size=4) +
+  scale_y_continuous(labels=scales::percent, limits=c(0,1)) +
+  labs(title=sprintf("Décomposition de la variance de Y — Dimension 1\n(Rc₁ = %.3f, Ad₁(Y) = %.3f, Rd₁(Y|X) = %.3f)",
+                     Rc[1], ad1_y, rd1_yx),
+       x=NULL, y="Proportion de variance totale de Y",
+       fill=NULL) +
+  coord_flip() +
+  theme_minimal(base_size=12) +
+  theme(axis.text.y=element_blank(),
+        legend.position="bottom",
+        legend.text=element_text(size=9))
+```
+
+## Lien avec d'autres mesures de taille d'effet
+
+### CANCOR et régression multiple ($q = 1$)
+
+Quand $q = 1$, la redondance $SL(\mathbf{Y}|\mathbf{X})$ est
+exactement égale au $R^2$ de la régression multiple de Y sur X :
+
+$$SL(\mathbf{Y}|\mathbf{X}) = R^2 \quad \text{si } q = 1$$
+
+C'est cohérent : dans le cas de la régression, le $R^2$ mesure la
+proportion de variance de Y expliquée par X — ce que fait exactement
+le coefficient de redondance.
+
+### CANCOR et MANOVA ($Y$ = dummy groupes)
+
+Quand Y est codée en $k-1$ variables dummy pour un facteur à $k$
+niveaux, le coefficient de redondance $Rd_1(\mathbf{X}|\mathbf{Y})$ — la
+proportion de variance des variables continues X expliquée par
+l'appartenance aux groupes — est lié au $\eta^2$ :
+
+$$Rd_1(\mathbf{X}|\mathbf{Y}) \approx \eta^2 = \frac{SS_{entre}}{SS_{total}}$$
+
+```{r lien-methodes}
+#| echo: true
+#| code-fold: true
+
+# Vérification : q=1 → SL = R²
+Y_simple <- Y_mat[, 1, drop=FALSE]
+res_1    <- cancor(X_mat, Y_simple)
+Rc_1     <- res_1$cor
+Xc_1_sc  <- scale(X_mat, scale=FALSE) %*% res_1$xcoef[,1]
+Yc_1_sc  <- scale(Y_simple, scale=FALSE) %*% res_1$ycoef[,1]
+sy_1     <- cor(scale(Y_simple), Yc_1_sc)
+ad_y_1   <- mean(sy_1^2)
+rd_y_1   <- ad_y_1 * Rc_1^2
+
+mod <- lm(Y_simple ~ X_mat)
+R2  <- summary(mod)$r.squared
+
+cat("Vérification : q=1 → SL(Y|X) = R²\n\n")
+cat(sprintf("  Rc₁  = %.6f  |  Rc₁² = %.6f\n", Rc_1, Rc_1^2))
+cat(sprintf("  Ad₁(Y) = %.6f  (= 1.0 car q=1)\n", ad_y_1))
+cat(sprintf("  Rd₁(Y|X) = SL(Y|X) = %.6f\n", rd_y_1))
+cat(sprintf("  R² régression       = %.6f\n", R2))
+cat(sprintf("  Différence          = %.2e\n", abs(rd_y_1 - R2)))
+cat("\n  → SL(Y|X) = R² quand q = 1 ✓\n")
+```
+
+## Application complète — PASEC Haïti
+
+### Résumé de la redondance
+
+```{r application}
+#| echo: true
+#| code-fold: true
+
+cat("═══════════════════════════════════════════════════════════\n")
+cat("  INDICES DE REDONDANCE — PASEC HAÏTI\n")
+cat("  X : facteurs élève/école (p=5)\n")
+cat("  Y : scores scolaires (q=3)\n")
+cat("═══════════════════════════════════════════════════════════\n\n")
+
+cat("Tableau de redondance :\n\n")
+cat(sprintf("  %-10s  %6s  %8s  %10s  %8s  %10s\n",
+            "Dimension","Rc²","Ad(X)","Rd(X|Y)","Ad(Y)","Rd(Y|X)"))
+cat("  ──────────────────────────────────────────────────────\n")
+for (k in 1:s) {
+  cat(sprintf("  %-10s  %6.4f  %8.4f  %10.4f  %8.4f  %10.4f\n",
+              paste0("Xc",k,"/Yc",k), Rc[k]^2,
+              ad_x[k], rd_x[k], ad_y[k], rd_y[k]))
+}
+cat("  ──────────────────────────────────────────────────────\n")
+cat(sprintf("  %-10s  %6s  %8.4f  %10.4f  %8.4f  %10.4f\n",
+            "Total (SL)","",
+            sum(ad_x), sum(rd_x), sum(ad_y), sum(rd_y)))
+
+cat("\n\nCONCLUSION :\n")
+cat("─────────────────────────────────────────────────────────\n")
+sl_yx <- sum(rd_y)
+niv <- ifelse(sl_yx < 0.10, "faible",
+       ifelse(sl_yx < 0.20, "modéré",
+       ifelse(sl_yx < 0.30, "substantiel", "fort")))
+cat(sprintf("  L'indice de Stewart-Love SL(Y|X) = %.4f (%.1f%%)\n",
+            sl_yx, sl_yx*100))
+cat(sprintf("  indique que les facteurs élève/école (X) expliquent\n"))
+cat(sprintf("  %.1f%% de la variance totale des scores scolaires (Y).\n",
+            sl_yx*100))
+cat(sprintf("  C'est un résultat %s en sciences de l'éducation.\n\n", niv))
+cat("  Note : une redondance modérée est attendue car :\n")
+cat("  1. Le rendement scolaire est multidéterminé\n")
+cat("  2. Les variables X sont des proxies imparfaits\n")
+cat("  3. N=200 limite la précision des estimations\n")
+```
+
+## Résumé du chapitre
+
+Ce chapitre a présenté les indices de redondance — la mesure d'importance
+pratique la plus essentielle de la CANCOR :
+
+1. **Le piège fondamental** : $Rc_k^2 \neq Rd_k(\mathbf{Y}|\mathbf{X})$
+   — la corrélation canonique ne mesure pas directement la variance
+   expliquée dans l'ensemble Y
+
+2. **Coefficient d'adéquacité** : $Ad_k(\mathbf{Y}) = \frac{1}{q}\sum r^2(Y_j, Yc_k)$
+   — mesure la représentativité de $Yc_k$ pour l'ensemble Y
+
+3. **Coefficient de redondance** : $Rd_k(\mathbf{Y}|\mathbf{X}) = Ad_k(\mathbf{Y}) \times Rc_k^2$
+   — mesure la proportion de variance de Y expliquée par X
+
+4. **Non-symétrie** : $Rd(\mathbf{Y}|\mathbf{X}) \neq Rd(\mathbf{X}|\mathbf{Y})$
+
+5. **Indice de Stewart-Love** : $SL = \sum Rd_k$ — mesure globale
+   de l'importance pratique de la relation canonique
+
+6. **Repères** : SL < 0.10 = faible ; 0.10–0.29 = modéré ;
+   0.30–0.49 = fort ; ≥ 0.50 = très fort
+
+7. **Lien avec d'autres méthodes** : $SL = R^2$ si $q = 1$ ;
+   $Rd_1 \approx \eta^2$ si Y = dummy groupes
+
+## Références du chapitre
+
+Stewart, D., & Love, W. (1968). A general canonical correlation index.
+*Psychological Bulletin*, 70(3), 160–163.
+
+Tabachnick, B.G., & Fidell, L.S. (2019). *Using multivariate
+statistics* (7e éd.). Pearson.
+
+Timm, N.H. (2002). *Applied multivariate analysis*. Springer.
+
+Thompson, B. (1984). *Canonical correlation analysis: Uses and
+interpretation*. Sage.
